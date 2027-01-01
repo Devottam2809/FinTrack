@@ -11,6 +11,7 @@
     <p class="text-xl text-gray-500 dark:text-gray-300 max-w-2xl mb-8">
         Take control of your money. Track expenses, manage budgets, and grow your savings — all in one simple, beautiful dashboard.
     </p>
+    {% if not session.get('user_id') or not get_current_user() %}
     <div class="flex flex-wrap gap-4 justify-center">
         <a href="{{ url_for('login') }}" class="bg-blue-600 hover:bg-blue-700 text-white font-semibold px-6 py-3 rounded-xl shadow transition flex items-center">
             <i class="fa-solid fa-sign-in-alt mr-2"></i> Login
@@ -19,6 +20,13 @@
             <i class="fa-solid fa-user-plus mr-2"></i> Create an Account
         </a>
     </div>
+    {% else %}
+    <div class="flex flex-wrap gap-4 justify-center">
+        <a href="{{ url_for('index') }}" class="bg-blue-600 hover:bg-blue-700 text-white font-semibold px-6 py-3 rounded-xl shadow transition flex items-center">
+            <i class="fa-solid fa-chart-pie mr-2"></i> Go to Dashboard
+        </a>
+    </div>
+    {% endif %}
 
     <div class="grid grid-cols-1 md:grid-cols-3 gap-6 mt-16 max-w-5xl w-full">
         <div class="bg-white dark:bg-gray-800 p-6 rounded-2xl shadow-sm border border-gray-100 dark:border-gray-700">
