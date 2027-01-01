@@ -102,7 +102,7 @@
                         <td class="px-6 py-4 text-rose-600 font-medium">{{ s.expense }}</td>
                         <td class="px-6 py-4 text-gray-600 dark:text-gray-300">{{ s.user.created_at.strftime('%Y-%m-%d') if s.user.created_at else '—' }}</td>
                         <td class="px-6 py-4 text-right">
-                            {% if not s.is_admin and not s.user.is_demo %}
+                            {% if s.user.username != 'demo' and s.user.id != get_current_user().id %}
                             <form method="POST" action="{{ url_for('admin_panel') }}" onsubmit="return confirm('Delete user {{ s.user.username }}?');" class="inline">
                                 <input type="hidden" name="action" value="delete">
                                 <input type="hidden" name="user_id" value="{{ s.user.id }}">
