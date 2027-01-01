@@ -478,6 +478,12 @@ def transactions():
             amount = float(request.form.get('amount'))
             date_str = request.form.get('date')
             tx_date = datetime.strptime(date_str, '%Y-%m-%d').date() if date_str else date.today()
+
+            # Transaction dates may not be in the future.
+            if tx_date > date.today():
+                flash('Transaction date cannot be in the future.', 'error')
+                return redirect(url_for('transactions'))
+
             category_id = int(request.form.get('category_id'))
             payment_method = request.form.get('payment_method', 'Cash')
             notes = request.form.get('notes', '')
@@ -554,6 +560,39 @@ def transactions():
                            date_range=date_range or '',
                            start_date=start_date or '',
                            end_date=end_date or '')
+
+@app.route('/transaction/edit/<int:id>', methods=['POST'])
+@login_required
+def edit_transaction(id):
+    tx = Transaction.query.get_or_404(id)
+    try:
+        title = request.form.get('title', tx.title)
+        amount = float(request.form.get('amount', tx.amount))
+        date_str = request.form.get('date')
+        tx_date = datetime.strptime(date_str, '%Y-%m-%d').date() if date_str else tx.date
+
+        # Transaction dates may not be in the future.
+        if tx_date > date.today():
+            flash('Transaction date cannot be in the future.', 'error')
+            return redirect(url_for('transactions'))
+
+        category_id = int(request.form.get('category_id', tx.category_id))
+        category = Category.query.get(category_id)
+        tx_type = category.type if category else tx.type
+
+        tx.title = title
+        tx.amount = amount
+        tx.date = tx_date
+        tx.type = tx_type
+        tx.category_id = category_id
+        tx.payment_method = request.form.get('payment_method', tx.payment_method)
+        tx.notes = request.form.get('notes', tx.notes)
+        db.session.commit()
+        flash('Transaction updated successfully!', 'success')
+    except Exception as e:
+        flash(f'Error updating transaction: {str(e)}', 'error')
+    return redirect(url_for('transactions'))
+
 
 @app.route('/transaction/delete/<int:id>', methods=['POST'])
 @login_required
