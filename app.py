@@ -66,11 +66,15 @@ class Transaction(db.Model):
 
 class Budget(db.Model):
     id = db.Column(db.Integer, primary_key=True)
-    category_id = db.Column(db.Integer, db.ForeignKey('category.id'), nullable=False, unique=True)
-    category = db.relationship('Category', backref=db.backref('budget', uselist=False, lazy=True))
+    category_id = db.Column(db.Integer, db.ForeignKey('category.id'), nullable=False)
+    category = db.relationship('Category', backref=db.backref('budgets', lazy=True))
     amount = db.Column(db.Float, nullable=False)
     user_id = db.Column(db.Integer, db.ForeignKey('user.id'), nullable=True)
     user = db.relationship('User', backref=db.backref('budgets', lazy=True))
+
+    __table_args__ = (
+        db.UniqueConstraint('category_id', 'user_id', name='uq_budget_category_user'),
+    )
 
     def __repr__(self):
         return f'<Budget {self.category.name}: ${self.amount}>'
@@ -113,6 +117,42 @@ def init_db():
             if 'user_id' not in budget_cols:
                 with engine.begin() as conn:
                     conn.execute(text("ALTER TABLE budget ADD COLUMN user_id INTEGER"))
+
+            # Replace any UNIQUE(category_id) constraint with UNIQUE(category_id, user_id).
+            # SQLite cannot drop a constraint in place, so rebuild the table.
+            needs_rebuild = False
+            create_sql = ''
+            with engine.connect() as conn:
+                row = conn.execute(text("SELECT sql FROM sqlite_master WHERE type='table' AND name='budget'")).fetchone()
+                if row:
+                    create_sql = row[0] or ''
+            if 'UNIQUE (category_id)' in create_sql or 'UNIQUE(category_id)' in create_sql:
+                needs_rebuild = True
+            # Also detect autoindex single-column unique
+            for idx in inspector.get_indexes('budget'):
+                if idx.get('unique') and idx.get('column_names') == ['category_id']:
+                    needs_rebuild = True
+
+            if needs_rebuild:
+                with engine.begin() as conn:
+                    conn.execute(text('''
+                        CREATE TABLE budget_new (
+                            id INTEGER NOT NULL,
+                            category_id INTEGER NOT NULL,
+                            amount FLOAT NOT NULL,
+                            user_id INTEGER,
+                            PRIMARY KEY (id),
+                            UNIQUE (category_id, user_id),
+                            FOREIGN KEY(category_id) REFERENCES category (id),
+                            FOREIGN KEY(user_id) REFERENCES user (id)
+                        )
+                    '''))
+                    conn.execute(text('''
+                        INSERT INTO budget_new (id, category_id, amount, user_id)
+                        SELECT id, category_id, amount, user_id FROM budget
+                    '''))
+                    conn.execute(text('DROP TABLE budget'))
+                    conn.execute(text('ALTER TABLE budget_new RENAME TO budget'))
 
         if 'transaction' in tables:
             tx_cols = {col['name'] for col in inspector.get_columns('transaction')}
