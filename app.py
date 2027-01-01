@@ -10,6 +10,7 @@ import csv
 import os
 import re
 import secrets
+import hashlib
 import sqlite3
 
 app = Flask(__name__)
@@ -18,6 +19,15 @@ app = Flask(__name__)
 app.config['SECRET_KEY'] = os.environ.get('SECRET_KEY') or secrets.token_hex(32)
 app.config['SQLALCHEMY_DATABASE_URI'] = 'sqlite:///fintrack.db'
 app.config['SQLALCHEMY_TRACK_MODIFICATIONS'] = False
+
+# Mail configuration via environment variables.
+app.config['MAIL_SERVER'] = os.environ.get('MAIL_SERVER', 'smtp.gmail.com')
+app.config['MAIL_PORT'] = int(os.environ.get('MAIL_PORT', '587'))
+app.config['MAIL_USE_TLS'] = os.environ.get('MAIL_USE_TLS', 'true').lower() in ('1','true','yes')
+app.config['MAIL_USERNAME'] = os.environ.get('MAIL_USERNAME')
+app.config['MAIL_PASSWORD'] = os.environ.get('MAIL_PASSWORD')
+app.config['MAIL_DEFAULT_SENDER'] = os.environ.get('MAIL_DEFAULT_SENDER') or os.environ.get('MAIL_USERNAME')
+app.config['BASE_URL'] = os.environ.get('BASE_URL', 'http://127.0.0.1:5000')
 
 db = SQLAlchemy(app)
 
@@ -39,6 +49,18 @@ class User(db.Model):
 
     def __repr__(self):
         return f'<User {self.username}>'
+
+class PasswordResetToken(db.Model):
+    id = db.Column(db.Integer, primary_key=True)
+    user_id = db.Column(db.Integer, db.ForeignKey('user.id'), nullable=False)
+    token_hash = db.Column(db.String(128), nullable=False, unique=True, index=True)
+    created_at = db.Column(db.DateTime, default=datetime.utcnow, nullable=False)
+    expires_at = db.Column(db.DateTime, nullable=False)
+    used = db.Column(db.Boolean, default=False, nullable=False)
+    user = db.relationship('User', backref=db.backref('reset_tokens', lazy=True))
+
+    def __repr__(self):
+        return f'<PasswordResetToken user={self.user_id}>'
 
 class Category(db.Model):
     id = db.Column(db.Integer, primary_key=True)
@@ -191,7 +213,8 @@ def init_db():
                 email='admin@fintrack.local',
                 username='admin',
                 password_hash=generate_password_hash('admin123'),
-                is_demo=False
+                is_demo=False,
+                admin_only=True
             )
             db.session.add(admin_user)
             db.session.commit()
@@ -200,6 +223,8 @@ def init_db():
                 admin_user.email = 'admin@fintrack.local'
             if not admin_user.full_name:
                 admin_user.full_name = 'Administrator'
+            if not getattr(admin_user, 'admin_only', False) and admin_user.username == 'admin':
+                admin_user.admin_only = True
             db.session.commit()
 
         if not Category.query.first():
@@ -865,6 +890,128 @@ def admin_panel():
                            reg_labels=reg_labels,
                            reg_counts=reg_counts)
 
+
+# --- Password reset ------------------------------------------------------
+
+import smtplib
+from email.message import EmailMessage
+
+_reset_rate = {}
+
+
+def _rate_ok(ip):
+    now = datetime.utcnow()
+    window = timedelta(minutes=15)
+    attempts = [t for t in _reset_rate.get(ip, []) if now - t < window]
+    if len(attempts) >= 5:
+        _reset_rate[ip] = attempts
+        return False
+    attempts.append(now)
+    _reset_rate[ip] = attempts
+    return True
+
+
+def _send_reset_email(to_email, reset_url):
+    username = app.config['MAIL_USERNAME']
+    password = app.config['MAIL_PASSWORD']
+    if not username or not password:
+        # Dev fallback: print to console.
+        print(f"[PASSWORD RESET] {to_email}: {reset_url}")
+        return True
+    try:
+        msg = EmailMessage()
+        msg['Subject'] = 'FinTrack Password Reset'
+        msg['From'] = app.config['MAIL_DEFAULT_SENDER']
+        msg['To'] = to_email
+        msg.set_content(
+            "You requested a password reset for your FinTrack account.\n\n"
+            f"Reset link (expires in 15 minutes): {reset_url}\n\n"
+            "If you did not request this, ignore this email."
+        )
+        with smtplib.SMTP(app.config['MAIL_SERVER'], app.config['MAIL_PORT']) as server:
+            if app.config['MAIL_USE_TLS']:
+                server.starttls()
+            server.login(username, password)
+            server.send_message(msg)
+        return True
+    except Exception as e:
+        print('Mail send failed:', e)
+        return False
+
+
+def _validate_password_strength(pw):
+    if len(pw) < PASSWORD_MIN_LENGTH:
+        return False
+    if not re.search(r'[A-Z]', pw) or not re.search(r'[a-z]', pw):
+        return False
+    if not re.search(r'\d', pw):
+        return False
+    if not re.search(r'[^A-Za-z0-9]', pw):
+        return False
+    return True
+
+
+@app.route('/forgot-password', methods=['GET', 'POST'])
+def forgot_password():
+    if request.method == 'POST':
+        ip = request.remote_addr or 'unknown'
+        if not _rate_ok(ip):
+            flash('Too many requests. Please try again later.', 'error')
+            return render_template('forgot_password.html'), 429
+        email = request.form.get('email', '').strip().lower()
+        # Generic response regardless of registration.
+        user = None
+        if email and EMAIL_REGEX.match(email):
+            user = User.query.filter_by(email=email).first()
+            # Protect admin credentials: do not allow reset for admin accounts.
+            if user and (user.username == ADMIN_USERNAME or getattr(user, 'admin_only', False)):
+                user = None
+        if user:
+            # Invalidate previous tokens
+            PasswordResetToken.query.filter_by(user_id=user.id, used=False).update({'used': True})
+            db.session.commit()
+            raw = secrets.token_urlsafe(32)
+            hashed = hashlib.sha256(raw.encode()).hexdigest()
+            expires = datetime.utcnow() + timedelta(minutes=15)
+            tok = PasswordResetToken(user_id=user.id, token_hash=hashed, expires_at=expires)
+            db.session.add(tok)
+            db.session.commit()
+            reset_url = f"{app.config['BASE_URL']}/reset-password/{raw}"
+            _send_reset_email(user.email, reset_url)
+        flash('If an account with that email exists, a reset link has been sent.', 'success')
+        return redirect(url_for('login'))
+    return render_template('forgot_password.html')
+
+
+@app.route('/reset-password/<token>', methods=['GET', 'POST'])
+def reset_password(token):
+    hashed = hashlib.sha256(token.encode()).hexdigest()
+    rec = PasswordResetToken.query.filter_by(token_hash=hashed, used=False).first()
+    if not rec or rec.expires_at < datetime.utcnow():
+        flash('Invalid or expired reset link.', 'error')
+        return redirect(url_for('forgot_password'))
+    user = db.session.get(User, rec.user_id)
+    if not user or user.username == ADMIN_USERNAME or getattr(user, 'admin_only', False):
+        flash('Invalid or expired reset link.', 'error')
+        return redirect(url_for('forgot_password'))
+    if request.method == 'POST':
+        pw = request.form.get('password', '')
+        confirm = request.form.get('confirm_password', '')
+        errors = []
+        if not _validate_password_strength(pw):
+            errors.append(PASSWORD_ERROR)
+        if pw != confirm:
+            errors.append('Passwords do not match.')
+        if errors:
+            for e in errors:
+                flash(e, 'error')
+            return render_template('reset_password.html', token=token)
+        user.password_hash = generate_password_hash(pw)
+        rec.used = True
+        db.session.commit()
+        flash('Password updated successfully. Please log in.', 'success')
+        return redirect(url_for('login'))
+    return render_template('reset_password.html', token=token)
 
 if __name__ == '__main__':
     init_db()
