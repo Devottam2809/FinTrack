@@ -1,6 +1,7 @@
 from datetime import datetime, date
 from flask import Flask, render_template, request, redirect, url_for, flash, jsonify, Response, session
 from sqlalchemy.exc import IntegrityError
+from sqlalchemy import text
 from flask_sqlalchemy import SQLAlchemy
 from functools import wraps
 from werkzeug.security import generate_password_hash, check_password_hash
@@ -57,6 +58,8 @@ class Transaction(db.Model):
     category = db.relationship('Category', backref=db.backref('transactions', lazy=True))
     payment_method = db.Column(db.String(50), default='Cash')
     notes = db.Column(db.Text, nullable=True)
+    user_id = db.Column(db.Integer, db.ForeignKey('user.id'), nullable=True)
+    user = db.relationship('User', backref=db.backref('transactions', lazy=True))
 
     def __repr__(self):
         return f'<Transaction {self.title}: ${self.amount}>'
@@ -66,6 +69,8 @@ class Budget(db.Model):
     category_id = db.Column(db.Integer, db.ForeignKey('category.id'), nullable=False, unique=True)
     category = db.relationship('Category', backref=db.backref('budget', uselist=False, lazy=True))
     amount = db.Column(db.Float, nullable=False)
+    user_id = db.Column(db.Integer, db.ForeignKey('user.id'), nullable=True)
+    user = db.relationship('User', backref=db.backref('budgets', lazy=True))
 
     def __repr__(self):
         return f'<Budget {self.category.name}: ${self.amount}>'
@@ -89,17 +94,35 @@ def init_db():
     """Create all tables, backfill schema and seed default categories/users."""
     with app.app_context():
         db.create_all()
-        # Backfill missing columns for pre-existing (older) user records.
-        engine = db.get_engine()
+        engine = db.engine
         inspector = db.inspect(engine)
-        columns = {col['name'] for col in inspector.get_columns('user')}
-        if 'email' not in columns:
-            engine.execute("ALTER TABLE user ADD COLUMN email VARCHAR(120)")
-        if 'full_name' not in columns:
-            engine.execute("ALTER TABLE user ADD COLUMN full_name VARCHAR(100)")
+        tables = inspector.get_table_names()
+
+        # Backfill missing columns for pre-existing records.
+        if 'user' in tables:
+            user_cols = {col['name'] for col in inspector.get_columns('user')}
+            if 'email' not in user_cols:
+                with engine.begin() as conn:
+                    conn.execute(text("ALTER TABLE user ADD COLUMN email VARCHAR(120)"))
+            if 'full_name' not in user_cols:
+                with engine.begin() as conn:
+                    conn.execute(text("ALTER TABLE user ADD COLUMN full_name VARCHAR(100)"))
+
+        if 'budget' in tables:
+            budget_cols = {col['name'] for col in inspector.get_columns('budget')}
+            if 'user_id' not in budget_cols:
+                with engine.begin() as conn:
+                    conn.execute(text("ALTER TABLE budget ADD COLUMN user_id INTEGER"))
+
+        if 'transaction' in tables:
+            tx_cols = {col['name'] for col in inspector.get_columns('transaction')}
+            if 'user_id' not in tx_cols:
+                with engine.begin() as conn:
+                    conn.execute(text('ALTER TABLE "transaction" ADD COLUMN user_id INTEGER'))
 
         # Create demo account if it doesn't exist
-        if not User.query.filter_by(username='demo').first():
+        demo_user = User.query.filter_by(username='demo').first()
+        if not demo_user:
             demo_user = User(
                 full_name='Demo User',
                 email='demo@fintrack.local',
@@ -110,46 +133,10 @@ def init_db():
             db.session.add(demo_user)
             db.session.commit()
         else:
-            # Backfill email/full_name on the legacy demo row if it exists.
-            demo = User.query.filter_by(username='demo').first()
-            if demo and not demo.email:
-                demo.email = 'demo@fintrack.local'
-            if demo and not demo.full_name:
-                demo.full_name = 'Demo User'
-            db.session.commit()
-
-        # Backfill any pre-existing records that lack email/full_name.
-        try:
-            User.query.filter(User.email.is_(None) | (User.email == '')).update(
-                {User.email: ''}, synchronize_session=False
-            )
-            User.query.filter(User.full_name.is_(None) | (User.full_name == '')).update(
-                {User.full_name: ''}, synchronize_session=False
-            )
-            db.session.commit()
-        except Exception:
-            db.session.rollback()
-
-@app.after_request
-def add_no_cache_headers(response):
-    # Prevent browser from caching protected pages so back navigation after logout
-    # requires re-validation and redirects to login when session is gone.
-    response.headers['Cache-Control'] = 'no-store, no-cache, must-revalidate, private'
-    response.headers['Pragma'] = 'no-cache'
-    response.headers['Expires'] = '0'
-    return response
-
-def init_db():
-    with app.app_context():
-        db.create_all()
-        # Create demo account if it doesn't exist
-        if not User.query.filter_by(username='demo').first():
-            demo_user = User(
-                username='demo',
-                password_hash=generate_password_hash('demo123'),
-                is_demo=True
-            )
-            db.session.add(demo_user)
+            if not demo_user.email:
+                demo_user.email = 'demo@fintrack.local'
+            if not demo_user.full_name:
+                demo_user.full_name = 'Demo User'
             db.session.commit()
 
         if not Category.query.first():
@@ -168,14 +155,31 @@ def init_db():
             db.session.add_all(default_categories)
             db.session.commit()
 
-            # Add some sample budgets
+            # Add some sample budgets (owned by the demo account)
+            demo = User.query.filter_by(username='demo').first()
             food_cat = Category.query.filter_by(name='Food & Dining').first()
             shopping_cat = Category.query.filter_by(name='Shopping').first()
-            if food_cat:
-                db.session.add(Budget(category_id=food_cat.id, amount=500.0))
-            if shopping_cat:
-                db.session.add(Budget(category_id=shopping_cat.id, amount=300.0))
+            if demo and food_cat:
+                db.session.add(Budget(category_id=food_cat.id, amount=500.0, user_id=demo.id))
+            if demo and shopping_cat:
+                db.session.add(Budget(category_id=shopping_cat.id, amount=300.0, user_id=demo.id))
             db.session.commit()
+
+        # Backfill owner for any legacy rows (budgets/transactions created before
+        # user ownership existed): assign them to the demo account so that data
+        # from old single-user setups is not silently orphaned.
+        try:
+            demo_for_backfill = User.query.filter_by(username='demo').first()
+            if demo_for_backfill:
+                Budget.query.filter(Budget.user_id.is_(None)).update(
+                    {Budget.user_id: demo_for_backfill.id}, synchronize_session=False
+                )
+                Transaction.query.filter(Transaction.user_id.is_(None)).update(
+                    {Transaction.user_id: demo_for_backfill.id}, synchronize_session=False
+                )
+                db.session.commit()
+        except Exception:
+            db.session.rollback()
 
 @app.route('/')
 def home():
@@ -352,9 +356,10 @@ def register():
         if errors:
             return render_template('register.html', errors=errors, form=data), 400
 
-        # New accounts are logged in automatically and go straight to the dashboard.
-        user = User.query.filter_by(username=data['username']).first()
+        # New accounts are logged in automatically and go straight to the
+        # dashboard for the user that was just created (their own id).
         login_user(user)
+        db.session.refresh(user)
         flash(f'Welcome aboard, {user.full_name.split()[0]}! Your account has been created.', 'success')
         return redirect(url_for('index'))
 
@@ -374,7 +379,8 @@ def index():
     current_month = datetime.now().month
     current_year = datetime.now().year
 
-    all_transactions = Transaction.query.order_by(Transaction.date.desc()).all()
+    current_user = get_current_user()
+    all_transactions = Transaction.query.filter_by(user_id=current_user.id).order_by(Transaction.date.desc()).all()
 
     total_income = sum(t.amount for t in all_transactions if t.type == 'income')
     total_expense = sum(t.amount for t in all_transactions if t.type == 'expense')
@@ -400,7 +406,7 @@ def index():
             })
 
     # Budget status
-    budgets = Budget.query.all()
+    budgets = Budget.query.filter_by(user_id=current_user.id).all()
     budget_status = []
     for b in budgets:
         spent = sum(t.amount for t in monthly_transactions if t.category_id == b.category_id)
@@ -446,7 +452,8 @@ def transactions():
                 type=tx_type,
                 category_id=category_id,
                 payment_method=payment_method,
-                notes=notes
+                notes=notes,
+                user_id=get_current_user().id
             )
             db.session.add(new_tx)
             db.session.commit()
@@ -460,7 +467,7 @@ def transactions():
     type_filter = request.args.get('type', type=str)
     search_query = request.args.get('q', type=str)
 
-    query = Transaction.query
+    query = Transaction.query.filter_by(user_id=get_current_user().id)
     if category_filter:
         query = query.filter_by(category_id=category_filter)
     if type_filter:
@@ -495,11 +502,11 @@ def budgets():
             category_id = int(request.form.get('category_id'))
             amount = float(request.form.get('amount'))
 
-            existing = Budget.query.filter_by(category_id=category_id).first()
+            existing = Budget.query.filter_by(category_id=category_id, user_id=get_current_user().id).first()
             if existing:
                 existing.amount = amount
             else:
-                new_budget = Budget(category_id=category_id, amount=amount)
+                new_budget = Budget(category_id=category_id, amount=amount, user_id=get_current_user().id)
                 db.session.add(new_budget)
             db.session.commit()
             flash('Budget saved successfully!', 'success')
@@ -508,11 +515,12 @@ def budgets():
         return redirect(url_for('budgets'))
 
     expense_categories = Category.query.filter_by(type='expense').all()
-    budgets = Budget.query.all()
+    budgets = Budget.query.filter_by(user_id=get_current_user().id).all()
 
     current_month = datetime.now().month
     current_year = datetime.now().year
     monthly_transactions = Transaction.query.filter(
+        Transaction.user_id == get_current_user().id,
         db.extract('month', Transaction.date) == current_month,
         db.extract('year', Transaction.date) == current_year
     ).all()
@@ -560,7 +568,7 @@ def categories():
 @app.route('/export/csv')
 @login_required
 def export_csv():
-    transactions = Transaction.query.order_by(Transaction.date.desc()).all()
+    transactions = Transaction.query.filter_by(user_id=get_current_user().id).order_by(Transaction.date.desc()).all()
 
     output = io.StringIO()
     writer = csv.writer(output)
