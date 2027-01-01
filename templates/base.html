@@ -1,135 +1,127 @@
-<!DOCTYPE html> 
+<!DOCTYPE html>
 <html lang="en">
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>{% block title %}FinTrack — Expense Tracker{% endblock %}</title>
-    <!-- Tailwind CSS -->
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700;800&family=Space+Grotesk:wght@500;600;700&display=swap" rel="stylesheet">
     <script src="https://cdn.tailwindcss.com"></script>
     <script>
-        tailwind.config = { darkMode: 'class' };
-        // Apply saved theme before render to avoid flash
-        (function() {
-            var t = localStorage.getItem('fintrack-theme');
-            if (t === 'dark') document.documentElement.classList.add('dark');
-        })();
+        tailwind.config = { darkMode: 'class', theme: { extend: {
+            fontFamily: { sans: ['Inter','ui-sans-serif','system-ui'], display: ['Space Grotesk','Inter','sans-serif'] },
+            boxShadow: { soft: '0 10px 30px -12px rgba(15,23,42,0.12)' }
+        } } };
+        (function(){var t=localStorage.getItem('fintrack-theme');if(t==='dark')document.documentElement.classList.add('dark');})();
     </script>
-    <!-- FontAwesome Icons -->
     <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css">
-    <!-- Chart.js -->
     <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
-    <style>
-        body { transition: background-color .2s ease, color .2s ease; }
-    </style>
+    <style>body{transition:background-color .2s ease,color .2s ease;}.sidebar-link{transition:all .15s ease;}.sidebar-link:hover{transform:translateX(2px);}::placeholder{color:#9ca3af;opacity:1;} .dark ::placeholder{color:#6b7280;}select{color:inherit;background-color:#fff;border-color:#d1d5db;} .dark select{color:#f3f4f6;background-color:#1f2937;border-color:#374151;} option{background-color:#fff;color:#111827;} .dark option{background-color:#1f2937;color:#f3f4f6;} html.dark{color-scheme:dark;} html{color-scheme:light;}</style>
 </head>
-<body class="bg-gray-50 dark:bg-gray-900 text-gray-800 dark:text-gray-100 font-sans antialiased min-h-screen flex flex-col">
+<body class="bg-gray-50 dark:bg-gray-900 text-gray-800 dark:text-gray-100 font-sans antialiased min-h-screen">
 
-    <!-- Navigation Bar -->
-    <nav class="bg-gradient-to-r from-blue-600 to-indigo-700 text-white shadow-md">
-        <div class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
-            <div class="flex justify-between h-16">
+{% set logged_in = session.get('user_id') and get_current_user() %}
+
+<div class="flex min-h-screen">
+    {% if logged_in %}
+    <aside class="hidden md:flex md:flex-col w-64 bg-white dark:bg-gray-800 border-r border-gray-100 dark:border-gray-700 shadow-sm">
+        <div class="px-6 py-5 flex items-center space-x-3 border-b border-gray-100 dark:border-gray-700">
+            <a href="{{ url_for('home') }}" class="flex items-center space-x-3">
+                <div class="bg-gradient-to-br from-blue-600 to-indigo-700 text-white p-2.5 rounded-xl shadow"><i class="fa-solid fa-wallet"></i></div>
+                <span class="text-xl font-display font-bold tracking-tight">FinTrack</span>
+            </a>
+        </div>
+        <nav class="flex-1 px-3 py-4 space-y-1">
+            {% set endpoints = [('index','Dashboard','fa-chart-pie'),('transactions','Transactions','fa-receipt'),('budgets','Budgets','fa-bullseye'),('categories','Categories','fa-tags')] %}
+            {% for ep,label,icon in endpoints %}
+            <a href="{{ url_for(ep) }}" class="sidebar-link flex items-center px-4 py-2.5 rounded-xl font-medium text-sm {% if request.endpoint == ep %}bg-blue-50 dark:bg-blue-900/40 text-blue-600 dark:text-blue-300 shadow-sm{% else %}text-gray-600 dark:text-gray-300 hover:bg-gray-50 dark:hover:bg-gray-700/50{% endif %}">
+                <i class="fa-solid {{ icon }} w-5 mr-3"></i> {{ label }}
+            </a>
+            {% endfor %}
+        </nav>
+        <div class="px-3 py-4 border-t border-gray-100 dark:border-gray-700 space-y-1">
+            <a href="{{ url_for('export_csv') }}" class="sidebar-link flex items-center px-4 py-2.5 rounded-xl font-medium text-sm text-gray-600 dark:text-gray-300 hover:bg-gray-50 dark:hover:bg-gray-700/50"><i class="fa-solid fa-download w-5 mr-3"></i> Export CSV</a>
+            <a href="{{ url_for('logout') }}" class="sidebar-link flex items-center px-4 py-2.5 rounded-xl font-medium text-sm text-rose-600 hover:bg-rose-50 dark:hover:bg-rose-900/30"><i class="fa-solid fa-sign-out-alt w-5 mr-3"></i> Logout</a>
+        </div>
+    </aside>
+    {% endif %}
+
+    <div class="flex-1 flex flex-col min-w-0">
+        <header class="bg-white/80 dark:bg-gray-800/80 backdrop-blur border-b border-gray-100 dark:border-gray-700 sticky top-0 z-20">
+            <div class="flex items-center justify-between px-4 sm:px-6 lg:px-8 h-16">
                 <div class="flex items-center space-x-3">
-                    <a href="{{ url_for('home') }}" class="flex items-center space-x-2 text-xl font-bold tracking-tight">
-                        <div class="bg-white dark:bg-gray-800 text-blue-600 p-2 rounded-lg shadow">
-                            <i class="fa-solid fa-wallet"></i>
-                        </div>
-                        <span>FinTrack</span>
-                    </a>
-                </div>
-                <div class="hidden md:flex items-center space-x-6 font-medium">
-                    {% if session.get('user_id') and get_current_user() %}
-                    <a href="{{ url_for('index') }}" class="hover:text-blue-200 dark:hover:text-blue-400 transition {% if request.endpoint == 'index' %}border-b-2 border-white pb-1{% endif %}">
-                        <i class="fa-solid fa-chart-pie mr-1"></i> Dashboard
-                    </a>
-                    <a href="{{ url_for('transactions') }}" class="hover:text-blue-200 dark:hover:text-blue-400 transition {% if request.endpoint == 'transactions' %}border-b-2 border-white pb-1{% endif %}">
-                        <i class="fa-solid fa-receipt mr-1"></i> Transactions
-                    </a>
-                    <a href="{{ url_for('budgets') }}" class="hover:text-blue-200 dark:hover:text-blue-400 transition {% if request.endpoint == 'budgets' %}border-b-2 border-white pb-1{% endif %}">
-                        <i class="fa-solid fa-bullseye mr-1"></i> Budgets
-                    </a>
-                    <a href="{{ url_for('categories') }}" class="hover:text-blue-200 dark:hover:text-blue-400 transition {% if request.endpoint == 'categories' %}border-b-2 border-white pb-1{% endif %}">
-                        <i class="fa-solid fa-tags mr-1"></i> Categories
-                    </a>
+                    {% if logged_in %}
+                    <button id="mobileMenuBtn" class="md:hidden text-gray-600 dark:text-gray-300" aria-label="Open menu"><i class="fa-solid fa-bars text-xl"></i></button>
+                    {% else %}
+                    <a href="{{ url_for('home') }}" class="flex items-center space-x-2 text-xl font-display font-bold tracking-tight"><div class="bg-gradient-to-br from-blue-600 to-indigo-700 text-white p-2 rounded-lg shadow"><i class="fa-solid fa-wallet"></i></div><span>FinTrack</span></a>
                     {% endif %}
+                    <h1 class="text-lg font-display font-semibold">{% block page_title %}Dashboard{% endblock %}</h1>
                 </div>
                 <div class="flex items-center space-x-3">
-                    <button id="themeToggle" type="button" aria-label="Toggle light/dark theme" class="bg-white/20 hover:bg-white/30 text-white text-sm font-semibold px-3 py-2 rounded-lg shadow transition flex items-center">
+                    <button id="themeToggle" type="button" aria-label="Toggle light/dark theme" class="bg-gray-100 dark:bg-gray-700 hover:bg-gray-200 dark:hover:bg-gray-600 text-gray-700 dark:text-gray-200 text-sm font-semibold px-3 py-2 rounded-lg shadow-sm transition flex items-center">
                         <i class="fa-solid fa-moon" id="themeIcon"></i>
                     </button>
-                    {% if session.get('user_id') %}
-                    <a href="{{ url_for('export_csv') }}" class="bg-blue-500 hover:bg-blue-400 text-white text-sm font-semibold px-3 py-2 rounded-lg shadow transition flex items-center">
-                        <i class="fa-solid fa-download mr-1.5"></i> Export CSV
-                    </a>
-                    {% endif %}
-                    {% if session.get('user_id') and get_current_user() %}
-                    <a href="{{ url_for('logout') }}" class="bg-white/20 hover:bg-white/30 text-white text-sm font-semibold px-3 py-2 rounded-lg shadow transition flex items-center">
-                        <i class="fa-solid fa-sign-out-alt mr-1.5"></i> Logout
-                    </a>
-                    {% else %}
-                    <a href="{{ url_for('login') }}" class="bg-white/20 hover:bg-white/30 text-white text-sm font-semibold px-3 py-2 rounded-lg shadow transition flex items-center">
-                        <i class="fa-solid fa-sign-in-alt mr-1.5"></i> Login
-                    </a>
-                    <a href="{{ url_for('register') }}" class="bg-white/20 hover:bg-white/30 text-white text-sm font-semibold px-3 py-2 rounded-lg shadow transition flex items-center">
-                        <i class="fa-solid fa-user-plus mr-1.5"></i> Register
-                    </a>
+                    {% if not logged_in %}
+                    <a href="{{ url_for('login') }}" class="bg-blue-600 hover:bg-blue-700 text-white text-sm font-semibold px-3 py-2 rounded-lg shadow transition flex items-center"><i class="fa-solid fa-sign-in-alt mr-1.5"></i> Login</a>
+                    <a href="{{ url_for('register') }}" class="bg-white/20 hover:bg-white/30 text-gray-700 dark:text-gray-200 text-sm font-semibold px-3 py-2 rounded-lg shadow transition flex items-center"><i class="fa-solid fa-user-plus mr-1.5"></i> Register</a>
                     {% endif %}
                 </div>
             </div>
-        </div>
-        <!-- Mobile menu bar -->
-        {% if session.get('user_id') %}
-        <div class="md:hidden flex justify-around bg-blue-800 dark:bg-blue-950 py-2 text-sm font-medium text-white">
-            <a href="{{ url_for('index') }}" class="hover:text-blue-200"><i class="fa-solid fa-chart-pie mr-1"></i>Dashboard</a>
-            <a href="{{ url_for('transactions') }}" class="hover:text-blue-200"><i class="fa-solid fa-receipt mr-1"></i>Transactions</a>
-            <a href="{{ url_for('budgets') }}" class="hover:text-blue-200"><i class="fa-solid fa-bullseye mr-1"></i>Budgets</a>
-            <a href="{{ url_for('categories') }}" class="hover:text-blue-200"><i class="fa-solid fa-tags mr-1"></i>Categories</a>
+        </header>
+
+        {% if logged_in %}
+        <div id="mobileDrawer" class="fixed inset-0 z-30 hidden">
+            <div class="absolute inset-0 bg-black/40" id="mobileOverlay"></div>
+            <div class="absolute left-0 top-0 bottom-0 w-64 bg-white dark:bg-gray-800 shadow-xl p-4">
+                <div class="flex items-center justify-between mb-4">
+                    <a href="{{ url_for('home') }}" class="text-xl font-display font-bold">FinTrack</a>
+                    <button id="mobileClose" class="text-gray-500"><i class="fa-solid fa-xmark text-xl"></i></button>
+                </div>
+                <nav class="space-y-1">
+                    {% set endpoints = [('index','Dashboard','fa-chart-pie'),('transactions','Transactions','fa-receipt'),('budgets','Budgets','fa-bullseye'),('categories','Categories','fa-tags')] %}
+                    {% for ep,label,icon in endpoints %}
+                    <a href="{{ url_for(ep) }}" class="flex items-center px-4 py-2.5 rounded-xl font-medium text-sm {% if request.endpoint == ep %}bg-blue-50 dark:bg-blue-900/40 text-blue-600{% else %}text-gray-600 dark:text-gray-300 hover:bg-gray-50 dark:hover:bg-gray-700/50{% endif %}"><i class="fa-solid {{ icon }} w-5 mr-3"></i> {{ label }}</a>
+                    {% endfor %}
+                    <a href="{{ url_for('export_csv') }}" class="flex items-center px-4 py-2.5 rounded-xl font-medium text-sm text-gray-600 dark:text-gray-300 hover:bg-gray-50 dark:hover:bg-gray-700/50"><i class="fa-solid fa-download w-5 mr-3"></i> Export CSV</a>
+                    <a href="{{ url_for('logout') }}" class="flex items-center px-4 py-2.5 rounded-xl font-medium text-sm text-rose-600 hover:bg-rose-50 dark:hover:bg-rose-900/30"><i class="fa-solid fa-sign-out-alt w-5 mr-3"></i> Logout</a>
+                </nav>
+            </div>
         </div>
         {% endif %}
-    </nav>
 
-    <!-- Flash Messages -->
-    <div class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 mt-4 w-full">
-        {% with messages = get_flashed_messages(with_categories=true) %}
-            {% if messages %}
-                {% for category, message in messages %}
+        <div class="px-4 sm:px-6 lg:px-8 mt-4 w-full">
+            {% with messages = get_flashed_messages(with_categories=true) %}
+                {% if messages %}
+                    {% for category, message in messages %}
                     <div class="mb-3 p-4 rounded-xl shadow-sm border flex items-center justify-between {% if category == 'success' %}bg-green-50 dark:bg-green-900/30 border-green-200 dark:border-green-800 text-green-800 dark:text-green-200{% else %}bg-red-50 dark:bg-red-900/30 border-red-200 dark:border-red-800 text-red-800 dark:text-red-200{% endif %}">
-                        <div class="flex items-center">
-                            <i class="fa-solid {% if category == 'success' %}fa-circle-check text-green-500{% else %}fa-circle-exclamation text-red-500{% endif %} mr-3 text-lg"></i>
-                            <span>{{ message }}</span>
-                        </div>
+                        <div class="flex items-center"><i class="fa-solid {% if category == 'success' %}fa-circle-check text-green-500{% else %}fa-circle-exclamation text-red-500{% endif %} mr-3 text-lg"></i><span>{{ message }}</span></div>
                         <button onclick="this.parentElement.remove()" class="text-gray-400 hover:text-gray-600"><i class="fa-solid fa-xmark"></i></button>
                     </div>
-                {% endfor %}
-            {% endif %}
-        {% endwith %}
+                    {% endfor %}
+                {% endif %}
+            {% endwith %}
+        </div>
+
+        <main class="px-4 sm:px-6 lg:px-8 py-6 flex-grow w-full">
+            {% block content %}{% endblock %}
+        </main>
+
+        <footer class="px-4 sm:px-6 lg:px-8 py-4 text-center text-xs text-gray-400 dark:text-gray-500">
+            <p>FinTrack Expense Tracker &copy; 2026.</p>
+        </footer>
     </div>
+</div>
 
-    <!-- Main Content -->
-    <main class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-6 flex-grow w-full">
-        {% block content %}{% endblock %}
-    </main>
-
-    <!-- Footer -->
-    <footer class="bg-white dark:bg-gray-800 border-t border-gray-200 dark:border-gray-700 mt-auto py-6 text-center text-sm text-gray-500 dark:text-gray-400">
-        <p>FinTrack Expense Tracker &copy; 2026. Built with Python Flask & Tailwind CSS.</p>
-    </footer>
-
-    <script>
-        (function() {
-            var btn = document.getElementById('themeToggle');
-            var icon = document.getElementById('themeIcon');
-            function apply(dark) {
-                document.documentElement.classList.toggle('dark', dark);
-                localStorage.setItem('fintrack-theme', dark ? 'dark' : 'light');
-                icon.className = dark ? 'fa-solid fa-sun' : 'fa-solid fa-moon';
-            }
-            var isDark = document.documentElement.classList.contains('dark');
-            icon.className = isDark ? 'fa-solid fa-sun' : 'fa-solid fa-moon';
-            btn.addEventListener('click', function() {
-                apply(!document.documentElement.classList.contains('dark'));
-            });
-        })();
-    </script>
-
+<script>
+(function(){
+    var btn=document.getElementById('themeToggle');var icon=document.getElementById('themeIcon');
+    function apply(dark){document.documentElement.classList.toggle('dark',dark);localStorage.setItem('fintrack-theme',dark?'dark':'light');if(icon)icon.className=dark?'fa-solid fa-sun':'fa-solid fa-moon';}
+    var isDark=document.documentElement.classList.contains('dark');if(icon)icon.className=isDark?'fa-solid fa-sun':'fa-solid fa-moon';
+    if(btn)btn.addEventListener('click',function(){apply(!document.documentElement.classList.contains('dark'));});
+    var mb=document.getElementById('mobileMenuBtn');var md=document.getElementById('mobileDrawer');var mo=document.getElementById('mobileOverlay');var mc=document.getElementById('mobileClose');
+    if(mb&&md){mb.addEventListener('click',function(){md.classList.remove('hidden');});if(mo)mo.addEventListener('click',function(){md.classList.add('hidden');});if(mc)mc.addEventListener('click',function(){md.classList.add('hidden');});}
+})();
+</script>
 </body>
 </html>
