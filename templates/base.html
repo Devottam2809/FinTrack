@@ -1,4 +1,4 @@
-<!DOCTYPE html>
+<!DOCTYPE html> 
 <html lang="en">
 <head>
     <meta charset="UTF-8">
@@ -37,6 +37,7 @@
                     </a>
                 </div>
                 <div class="hidden md:flex items-center space-x-6 font-medium">
+                    {% if session.get('user_id') %}
                     <a href="{{ url_for('index') }}" class="hover:text-blue-200 dark:hover:text-blue-400 transition {% if request.endpoint == 'index' %}border-b-2 border-white pb-1{% endif %}">
                         <i class="fa-solid fa-chart-pie mr-1"></i> Dashboard
                     </a>
@@ -49,14 +50,17 @@
                     <a href="{{ url_for('categories') }}" class="hover:text-blue-200 dark:hover:text-blue-400 transition {% if request.endpoint == 'categories' %}border-b-2 border-white pb-1{% endif %}">
                         <i class="fa-solid fa-tags mr-1"></i> Categories
                     </a>
+                    {% endif %}
                 </div>
                 <div class="flex items-center space-x-3">
                     <button id="themeToggle" type="button" aria-label="Toggle light/dark theme" class="bg-white/20 hover:bg-white/30 text-white text-sm font-semibold px-3 py-2 rounded-lg shadow transition flex items-center">
                         <i class="fa-solid fa-moon" id="themeIcon"></i>
                     </button>
+                    {% if session.get('user_id') %}
                     <a href="{{ url_for('export_csv') }}" class="bg-blue-500 hover:bg-blue-400 text-white text-sm font-semibold px-3 py-2 rounded-lg shadow transition flex items-center">
                         <i class="fa-solid fa-download mr-1.5"></i> Export CSV
                     </a>
+                    {% endif %}
                     {% if session.get('user_id') %}
                     <a href="{{ url_for('logout') }}" class="bg-white/20 hover:bg-white/30 text-white text-sm font-semibold px-3 py-2 rounded-lg shadow transition flex items-center">
                         <i class="fa-solid fa-sign-out-alt mr-1.5"></i> Logout
@@ -70,12 +74,14 @@
             </div>
         </div>
         <!-- Mobile menu bar -->
+        {% if session.get('user_id') %}
         <div class="md:hidden flex justify-around bg-blue-800 dark:bg-blue-950 py-2 text-sm font-medium text-white">
             <a href="{{ url_for('index') }}" class="hover:text-blue-200"><i class="fa-solid fa-chart-pie mr-1"></i>Dashboard</a>
             <a href="{{ url_for('transactions') }}" class="hover:text-blue-200"><i class="fa-solid fa-receipt mr-1"></i>Transactions</a>
             <a href="{{ url_for('budgets') }}" class="hover:text-blue-200"><i class="fa-solid fa-bullseye mr-1"></i>Budgets</a>
             <a href="{{ url_for('categories') }}" class="hover:text-blue-200"><i class="fa-solid fa-tags mr-1"></i>Categories</a>
         </div>
+        {% endif %}
     </nav>
 
     <!-- Flash Messages -->
