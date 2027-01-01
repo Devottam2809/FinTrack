@@ -60,6 +60,15 @@ def setup_database():
     # Ensure tables and default categories exist
     pass
 
+@app.after_request
+def add_no_cache_headers(response):
+    # Prevent browser from caching protected pages so back navigation after logout
+    # requires re-validation and redirects to login when session is gone.
+    response.headers['Cache-Control'] = 'no-store, no-cache, must-revalidate, private'
+    response.headers['Pragma'] = 'no-cache'
+    response.headers['Expires'] = '0'
+    return response
+
 def init_db():
     with app.app_context():
         db.create_all()
@@ -193,6 +202,7 @@ def index():
                            budget_status=budget_status)
 
 @app.route('/transactions', methods=['GET', 'POST'])
+@login_required
 def transactions():
     if request.method == 'POST':
         try:
@@ -247,6 +257,7 @@ def transactions():
                            search_query=search_query or '')
 
 @app.route('/transaction/delete/<int:id>', methods=['POST'])
+@login_required
 def delete_transaction(id):
     tx = Transaction.query.get_or_404(id)
     db.session.delete(tx)
@@ -255,6 +266,7 @@ def delete_transaction(id):
     return redirect(url_for('transactions'))
 
 @app.route('/budgets', methods=['GET', 'POST'])
+@login_required
 def budgets():
     if request.method == 'POST':
         try:
@@ -301,6 +313,7 @@ def budgets():
     return render_template('budgets.html', categories=expense_categories, budgets=budget_details)
 
 @app.route('/categories', methods=['GET', 'POST'])
+@login_required
 def categories():
     if request.method == 'POST':
         try:
@@ -323,6 +336,7 @@ def categories():
     return render_template('categories.html', categories=categories)
 
 @app.route('/export/csv')
+@login_required
 def export_csv():
     transactions = Transaction.query.order_by(Transaction.date.desc()).all()
 
