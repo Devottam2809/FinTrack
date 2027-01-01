@@ -795,7 +795,17 @@ def admin_panel():
         # Delete a user account
         user_id = request.form.get('user_id', type=int)
         target = db.session.get(User, user_id) if user_id else None
-        if target and not is_admin(target) and target.username != 'demo':
+        current = get_current_user()
+        # Allow deleting any account except the demo account and the currently
+        # logged-in user (to avoid self-lockout).
+        if target and target.username != 'demo' and (not current or target.id != current.id):
+            # Never remove the last remaining admin account.
+            admin_count = User.query.filter(
+                db.or_(User.username == ADMIN_USERNAME, User.admin_only.is_(True))
+            ).count()
+            if is_admin(target) and admin_count <= 1:
+                flash('Cannot delete the last remaining admin account.', 'error')
+                return redirect(url_for('admin_panel'))
             Transaction.query.filter_by(user_id=target.id).delete()
             Budget.query.filter_by(user_id=target.id).delete()
             db.session.delete(target)
