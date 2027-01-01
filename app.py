@@ -30,6 +30,7 @@ class User(db.Model):
     username = db.Column(db.String(50), unique=True, nullable=False)
     password_hash = db.Column(db.String(255), nullable=False)
     is_demo = db.Column(db.Boolean, default=False, nullable=False)
+    admin_only = db.Column(db.Boolean, default=False, nullable=False)
     created_at = db.Column(db.DateTime, default=datetime.utcnow)
 
     @property
@@ -111,6 +112,9 @@ def init_db():
             if 'full_name' not in user_cols:
                 with engine.begin() as conn:
                     conn.execute(text("ALTER TABLE user ADD COLUMN full_name VARCHAR(100)"))
+            if 'admin_only' not in user_cols:
+                with engine.begin() as conn:
+                    conn.execute(text("ALTER TABLE user ADD COLUMN admin_only BOOLEAN DEFAULT 0"))
 
         if 'budget' in tables:
             budget_cols = {col['name'] for col in inspector.get_columns('budget')}
@@ -177,6 +181,25 @@ def init_db():
                 demo_user.email = 'demo@fintrack.local'
             if not demo_user.full_name:
                 demo_user.full_name = 'Demo User'
+            db.session.commit()
+
+        # Create admin account if it doesn't exist (hardcoded administrator).
+        admin_user = User.query.filter_by(username='admin').first()
+        if not admin_user:
+            admin_user = User(
+                full_name='Administrator',
+                email='admin@fintrack.local',
+                username='admin',
+                password_hash=generate_password_hash('admin123'),
+                is_demo=False
+            )
+            db.session.add(admin_user)
+            db.session.commit()
+        else:
+            if not admin_user.email:
+                admin_user.email = 'admin@fintrack.local'
+            if not admin_user.full_name:
+                admin_user.full_name = 'Administrator'
             db.session.commit()
 
         if not Category.query.first():
@@ -271,6 +294,38 @@ def login_required(f):
             session.clear()
             flash('Please log in to access your dashboard.', 'error')
             return redirect(url_for('login', next=request.path))
+        # Accounts created under User Management are admin-only: they may only
+        # access the admin section. The built-in admin (username 'admin') is a
+        # full user too and keeps access to the dashboard/transactions.
+        if getattr(user, 'admin_only', False) and not is_admin(user) and request.endpoint not in ('admin_panel', 'logout'):
+            return redirect(url_for('admin_panel'))
+        return f(*args, **kwargs)
+    return decorated
+
+
+ADMIN_USERNAME = 'admin'
+
+
+def is_admin(user):
+    return bool(user) and user.username == ADMIN_USERNAME
+
+
+def can_view_admin(user):
+    """The built-in admin and accounts created under User Management."""
+    return bool(user) and (is_admin(user) or getattr(user, 'admin_only', False))
+
+
+def admin_required(f):
+    @wraps(f)
+    def decorated(*args, **kwargs):
+        user = get_current_user()
+        if not user:
+            session.clear()
+            flash('Please log in to access your dashboard.', 'error')
+            return redirect(url_for('login', next=request.path))
+        if not can_view_admin(user):
+            flash('Administrator access required.', 'error')
+            return redirect(url_for('index'))
         return f(*args, **kwargs)
     return decorated
 
@@ -354,6 +409,8 @@ def login():
         if user and check_password_hash(user.password_hash, password):
             login_user(user)
             flash('Logged in successfully!', 'success')
+            if getattr(user, 'admin_only', False):
+                return redirect(url_for('admin_panel'))
             next_url = request.form.get('next') or request.args.get('next') or '/dashboard'
             # Only allow local paths to prevent open redirects.
             if not next_url.startswith('/') or next_url.startswith('//'):
@@ -692,6 +749,115 @@ def export_csv():
         mimetype='text/csv',
         headers={'Content-Disposition': 'attachment; filename=fintrack_transactions.csv'}
     )
+
+@app.route('/admin', methods=['GET', 'POST'])
+@login_required
+@admin_required
+def admin_panel():
+    if request.method == 'POST':
+        action = request.form.get('action', 'delete')
+
+        if action == 'add':
+            full_name = request.form.get('full_name', '').strip()
+            username = request.form.get('username', '').strip()
+            email = request.form.get('email', '').strip().lower()
+            password = request.form.get('password', '')
+
+            errors = []
+            if not full_name or len(full_name) < 2:
+                errors.append('Full name is required (min 2 characters).')
+            if not username or not re.match(r'^[A-Za-z0-9_]{3,20}$', username):
+                errors.append('Username must be 3-20 characters (letters, numbers or underscores).')
+            if not email or not EMAIL_REGEX.match(email):
+                errors.append('Please enter a valid email address.')
+            if not password or len(password) < PASSWORD_MIN_LENGTH:
+                errors.append('Password must be at least 8 characters.')
+            if User.query.filter_by(username=username).first():
+                errors.append('That username is already taken.')
+            if User.query.filter_by(email=email).first():
+                errors.append('An account with that email already exists.')
+
+            if errors:
+                for e in errors:
+                    flash(e, 'error')
+                return redirect(url_for('admin_panel'))
+
+            new_user = User(
+                full_name=full_name,
+                email=email,
+                username=username,
+                password_hash=generate_password_hash(password),
+                is_demo=False,
+                admin_only=True
+            )
+            db.session.add(new_user)
+            db.session.commit()
+            flash(f'User {username} created successfully.', 'success')
+            return redirect(url_for('admin_panel'))
+
+        # Delete a user account
+        user_id = request.form.get('user_id', type=int)
+        target = db.session.get(User, user_id) if user_id else None
+        if target and not is_admin(target) and target.username != 'demo':
+            Transaction.query.filter_by(user_id=target.id).delete()
+            Budget.query.filter_by(user_id=target.id).delete()
+            db.session.delete(target)
+            db.session.commit()
+            flash(f'User {target.username} deleted.', 'success')
+        elif target:
+            flash('Cannot delete this account.', 'error')
+        return redirect(url_for('admin_panel'))
+
+    users = User.query.order_by(User.created_at.desc()).all()
+    user_stats = []
+    for u in users:
+        tx_count = Transaction.query.filter_by(user_id=u.id).count()
+        budget_count = Budget.query.filter_by(user_id=u.id).count()
+        income = db.session.query(db.func.coalesce(db.func.sum(Transaction.amount), 0)).filter_by(user_id=u.id, type='income').scalar() or 0
+        expense = db.session.query(db.func.coalesce(db.func.sum(Transaction.amount), 0)).filter_by(user_id=u.id, type='expense').scalar() or 0
+        user_stats.append({
+            'user': u,
+            'tx_count': tx_count,
+            'budget_count': budget_count,
+            'income': round(income, 2),
+            'expense': round(expense, 2),
+            'is_admin': is_admin(u),
+        })
+
+    total_users = User.query.count()
+    total_transactions = Transaction.query.count()
+    total_budgets = Budget.query.count()
+    recent_users = User.query.order_by(User.created_at.desc()).limit(5).all()
+
+    total_income = db.session.query(db.func.coalesce(db.func.sum(Transaction.amount), 0)).filter_by(type='income').scalar() or 0
+    total_expense = db.session.query(db.func.coalesce(db.func.sum(Transaction.amount), 0)).filter_by(type='expense').scalar() or 0
+
+    # Registration trend (last 6 months)
+    from datetime import timedelta
+    now = datetime.utcnow()
+    reg_labels = []
+    reg_counts = []
+    for i in range(5, -1, -1):
+        month_start = (now.replace(day=1) - timedelta(days=30*i)).replace(day=1)
+        # compute next month
+        if month_start.month == 12:
+            month_end = month_start.replace(year=month_start.year+1, month=1)
+        else:
+            month_end = month_start.replace(month=month_start.month+1)
+        cnt = User.query.filter(User.created_at >= month_start, User.created_at < month_end).count()
+        reg_labels.append(month_start.strftime('%b %Y'))
+        reg_counts.append(cnt)
+
+    return render_template('admin.html', user_stats=user_stats,
+                           total_users=total_users,
+                           total_transactions=total_transactions,
+                           total_budgets=total_budgets,
+                           recent_users=recent_users,
+                           total_income=round(total_income,2),
+                           total_expense=round(total_expense,2),
+                           reg_labels=reg_labels,
+                           reg_counts=reg_counts)
+
 
 if __name__ == '__main__':
     init_db()
