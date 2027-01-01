@@ -89,11 +89,27 @@
                 {% endfor %}
             </select>
 
+            <!-- Date Range Filter -->
+            <select name="date_range" id="dateRangeSelect" onchange="toggleCustomDates(this.value)" class="px-3 py-2 border border-gray-300 rounded-xl text-sm focus:ring-2 focus:ring-blue-500 focus:outline-none">
+                <option value="" {% if date_range == '' %}selected{% endif %}>Date Range</option>
+                <option value="month" {% if date_range == 'month' %}selected{% endif %}>Month</option>
+                <option value="3months" {% if date_range == '3months' %}selected{% endif %}>3 Months</option>
+                <option value="6months" {% if date_range == '6months' %}selected{% endif %}>6 Months</option>
+                <option value="year" {% if date_range == 'year' %}selected{% endif %}>Year</option>
+                <option value="custom" {% if date_range == 'custom' %}selected{% endif %}>Custom</option>
+            </select>
+
+            <div id="customDates" class="flex items-center gap-2 {% if date_range != 'custom' %}hidden{% endif %}">
+                <input type="date" name="start_date" value="{{ start_date }}" class="px-3 py-2 border border-gray-300 rounded-xl text-sm focus:ring-2 focus:ring-blue-500 focus:outline-none">
+                <span class="text-gray-400 text-xs">to</span>
+                <input type="date" name="end_date" value="{{ end_date }}" class="px-3 py-2 border border-gray-300 rounded-xl text-sm focus:ring-2 focus:ring-blue-500 focus:outline-none">
+            </div>
+
             <button type="submit" class="bg-gray-800 hover:bg-black text-white px-4 py-2 rounded-xl text-sm transition font-medium">
                 Filter
             </button>
 
-            {% if search_query or selected_type or selected_category %}
+            {% if search_query or selected_type or selected_category or date_range %}
             <a href="{{ url_for('transactions') }}" class="text-xs text-rose-500 hover:underline font-semibold ml-2">Clear Filters</a>
             {% endif %}
         </form>
@@ -160,4 +176,14 @@
     </div>
 
 </div>
+
+<script>
+function toggleCustomDates(val) {
+    const customDates = document.getElementById('customDates');
+    customDates.classList.toggle('hidden', val !== 'custom');
+    if (val !== 'custom') {
+        document.getElementById('dateRangeSelect').form.submit();
+    }
+}
+</script>
 {% endblock %}

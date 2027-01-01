@@ -1,4 +1,4 @@
-from datetime import datetime, date
+from datetime import datetime, date, timedelta
 from flask import Flask, render_template, request, redirect, url_for, flash, jsonify, Response, session
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy import text
@@ -506,6 +506,9 @@ def transactions():
     category_filter = request.args.get('category_id', type=int)
     type_filter = request.args.get('type', type=str)
     search_query = request.args.get('q', type=str)
+    date_range = request.args.get('date_range', type=str)
+    start_date = request.args.get('start_date', type=str)
+    end_date = request.args.get('end_date', type=str)
 
     query = Transaction.query.filter_by(user_id=get_current_user().id)
     if category_filter:
@@ -515,6 +518,30 @@ def transactions():
     if search_query:
         query = query.filter(Transaction.title.ilike(f'%{search_query}%'))
 
+    # Date range filtering
+    today = date.today()
+    if date_range == 'month':
+        query = query.filter(Transaction.date >= today.replace(day=1))
+    elif date_range == '3months':
+        query = query.filter(Transaction.date >= (today - timedelta(days=90)))
+    elif date_range == '6months':
+        query = query.filter(Transaction.date >= (today - timedelta(days=180)))
+    elif date_range == 'year':
+        query = query.filter(Transaction.date >= today.replace(month=1, day=1))
+    elif date_range == 'custom':
+        if start_date:
+            try:
+                sd = datetime.strptime(start_date, '%Y-%m-%d').date()
+                query = query.filter(Transaction.date >= sd)
+            except ValueError:
+                pass
+        if end_date:
+            try:
+                ed = datetime.strptime(end_date, '%Y-%m-%d').date()
+                query = query.filter(Transaction.date <= ed)
+            except ValueError:
+                pass
+
     all_transactions = query.order_by(Transaction.date.desc()).all()
     categories = Category.query.all()
 
@@ -523,7 +550,10 @@ def transactions():
                            categories=categories,
                            selected_category=category_filter,
                            selected_type=type_filter,
-                           search_query=search_query or '')
+                           search_query=search_query or '',
+                           date_range=date_range or '',
+                           start_date=start_date or '',
+                           end_date=end_date or '')
 
 @app.route('/transaction/delete/<int:id>', methods=['POST'])
 @login_required

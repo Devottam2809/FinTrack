@@ -48,6 +48,21 @@ def test_invalid_session_user_id_returns_none(client):
         appmod.session['user_id'] = 999999 # Non-existent user
         assert appmod.get_current_user() is None
 
+def test_home_shows_login_links_when_anonymous(client):
+    response = client.get('/')
+    assert response.status_code == 200
+    assert b'Create an Account' in response.data
+    assert b'Login' in response.data
+
+
+def test_home_hides_login_links_when_logged_in(client):
+    client.post('/login', data={'username': 'demo', 'password': 'demo123'})
+    response = client.get('/')
+    assert response.status_code == 200
+    assert b'Create an Account' not in response.data
+    assert b'Go to Dashboard' in response.data
+
+
 def test_login_route(client):
     response = client.post('/login', data={
         'username': 'demo',
