@@ -1,0 +1,37 @@
+{% extends "base.html" %}
+{% block title %}Log In — FinTrack{% endblock %}
+{% block content %}
+<div class="max-w-md mx-auto py-10">
+    <div class="bg-white dark:bg-gray-800 p-8 rounded-2xl shadow-sm border border-gray-100 dark:border-gray-700">
+        <div class="text-center mb-8">
+            <div class="bg-blue-600 text-white p-3 rounded-xl inline-block mb-3">
+                <i class="fa-solid fa-wallet text-xl"></i>
+            </div>
+            <h2 class="text-2xl font-bold text-gray-800 dark:text-white mb-2">Welcome back</h2>
+            <p class="text-gray-500 dark:text-gray-400">Log in to access your dashboard</p>
+        </div>
+
+        <form method="POST" action="{{ url_for('login') }}" class="space-y-5">
+            <input type="hidden" name="next" value="{{ request.args.get('next', '/dashboard') }}">
+            <div>
+                <label class="block text-sm font-medium text-gray-700 dark:text-gray-200 mb-2">Username</label>
+                <input type="text" name="username" value="{{ username or '' }}" placeholder="Enter username"
+                       class="w-full px-4 py-2 rounded-lg border border-gray-300 dark:border-gray-600 bg-gray-50 dark:bg-gray-700 text-gray-900 dark:text-white focus:ring-2 focus:ring-blue-500 focus:border-blue-500 outline-none transition">
+            </div>
+            <div>
+                <label class="block text-sm font-medium text-gray-700 dark:text-gray-200 mb-2">Password</label>
+                <input type="password" name="password" placeholder="Enter password"
+                       class="w-full px-4 py-2 rounded-lg border border-gray-300 dark:border-gray-600 bg-gray-50 dark:bg-gray-700 text-gray-900 dark:text-white focus:ring-2 focus:ring-blue-500 focus:border-blue-500 outline-none transition">
+            </div>
+            <button type="submit"
+                    class="w-full bg-blue-600 hover:bg-blue-700 text-white font-semibold py-3 rounded-lg shadow transition flex items-center justify-center gap-2">
+                <i class="fa-solid fa-sign-in-alt"></i> Log In
+            </button>
+        </form>
+
+        <p class="mt-6 text-center text-sm text-gray-500 dark:text-gray-400">
+            Demo account: <span class="font-mono text-blue-600 dark:text-blue-400">demo / demo123</span>
+        </p>
+    </div>
+</div>
+{% endblock %}

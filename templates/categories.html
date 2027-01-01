@@ -1,0 +1,56 @@
+{% extends "base.html" %}
+{% block title %}Categories — FinTrack{% endblock %}
+{% block content %}
+<div class="space-y-6">
+
+    <!-- Add Category Form -->
+    <div class="bg-white dark:bg-gray-800 p-6 rounded-2xl shadow-sm border border-gray-100 dark:border-gray-700">
+        <h3 class="text-lg font-bold text-gray-800 mb-4 flex items-center">
+            <i class="fa-solid fa-tags mr-2 text-blue-600"></i> Create Custom Category
+        </h3>
+        <form action="{{ url_for('categories') }}" method="POST" class="grid grid-cols-1 md:grid-cols-4 gap-4 items-end">
+            <div>
+                <label class="block text-xs font-semibold text-gray-600 mb-1">Category Name</label>
+                <input type="text" name="name" required placeholder="e.g. Subscriptions, Side Hustle" class="w-full px-3 py-2 border border-gray-300 rounded-xl focus:ring-2 focus:ring-blue-500 focus:outline-none text-sm">
+            </div>
+            <div>
+                <label class="block text-xs font-semibold text-gray-600 mb-1">Category Type</label>
+                <select name="type" class="w-full px-3 py-2 border border-gray-300 rounded-xl focus:ring-2 focus:ring-blue-500 focus:outline-none text-sm">
+                    <option value="expense">Expense</option>
+                    <option value="income">Income</option>
+                </select>
+            </div>
+            <div>
+                <label class="block text-xs font-semibold text-gray-600 mb-1">Color Tag</label>
+                <input type="color" name="color" value="#3b82f6" class="w-full h-10 border border-gray-300 rounded-xl cursor-pointer p-1">
+            </div>
+            <div>
+                <button type="submit" class="w-full bg-blue-600 hover:bg-blue-700 text-white font-medium px-4 py-2 rounded-xl shadow transition text-sm">
+                    Add Category
+                </button>
+            </div>
+        </form>
+    </div>
+
+    <!-- Categories Grid -->
+    <div class="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 lg:grid-cols-4 gap-4">
+        {% for cat in categories %}
+        <div class="bg-white dark:bg-gray-800 p-5 rounded-2xl shadow-sm border border-gray-100 dark:border-gray-700 flex items-center justify-between">
+            <div class="flex items-center space-x-3">
+                <span class="w-4 h-4 rounded-full" style="background-color: {{ cat.color }}"></span>
+                <div>
+                    <h4 class="font-bold text-gray-900 text-sm">{{ cat.name }}</h4>
+                    <span class="text-xs uppercase tracking-wider font-semibold {% if cat.type == 'income' %}text-emerald-600{% else %}text-gray-400{% endif %}">
+                        {{ cat.type }}
+                    </span>
+                </div>
+            </div>
+            <div class="text-xs text-gray-400">
+                {{ cat.transactions|length }} entries
+            </div>
+        </div>
+        {% endfor %}
+    </div>
+
+</div>
+{% endblock %}

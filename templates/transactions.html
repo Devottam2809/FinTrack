@@ -1,0 +1,163 @@
+{% extends "base.html" %}
+{% block title %}Transactions — FinTrack{% endblock %}
+{% block content %}
+<div class="space-y-6">
+
+    <!-- Add Transaction Form Card -->
+    <div class="bg-white dark:bg-gray-800 p-6 rounded-2xl shadow-sm border border-gray-100 dark:border-gray-700">
+        <h3 class="text-lg font-bold text-gray-800 mb-4 flex items-center">
+            <i class="fa-solid fa-plus-circle mr-2 text-blue-600"></i> Record New Transaction
+        </h3>
+        <form action="{{ url_for('transactions') }}" method="POST" class="grid grid-cols-1 md:grid-cols-3 lg:grid-cols-6 gap-4">
+            <!-- Title -->
+            <div class="lg:col-span-2">
+                <label class="block text-xs font-semibold text-gray-600 mb-1">Description / Title</label>
+                <input type="text" name="title" required placeholder="e.g. Grocery shopping, Paycheck" class="w-full px-3 py-2 border border-gray-300 rounded-xl focus:ring-2 focus:ring-blue-500 focus:outline-none text-sm">
+            </div>
+
+            <!-- Amount -->
+            <div>
+                <label class="block text-xs font-semibold text-gray-600 mb-1">Amount ($)</label>
+                <input type="number" step="0.01" name="amount" required placeholder="0.00" class="w-full px-3 py-2 border border-gray-300 rounded-xl focus:ring-2 focus:ring-blue-500 focus:outline-none text-sm">
+            </div>
+
+            <!-- Date -->
+            <div>
+                <label class="block text-xs font-semibold text-gray-600 mb-1">Date</label>
+                <input type="date" name="date" required value="{{ today_date }}" class="w-full px-3 py-2 border border-gray-300 rounded-xl focus:ring-2 focus:ring-blue-500 focus:outline-none text-sm">
+            </div>
+
+            <!-- Category -->
+            <div>
+                <label class="block text-xs font-semibold text-gray-600 mb-1">Category</label>
+                <select name="category_id" required class="w-full px-3 py-2 border border-gray-300 rounded-xl focus:ring-2 focus:ring-blue-500 focus:outline-none text-sm">
+                    <optgroup label="Expense Categories">
+                        {% for cat in categories if cat.type == 'expense' %}
+                        <option value="{{ cat.id }}">{{ cat.name }}</option>
+                        {% endfor %}
+                    </optgroup>
+                    <optgroup label="Income Categories">
+                        {% for cat in categories if cat.type == 'income' %}
+                        <option value="{{ cat.id }}">{{ cat.name }}</option>
+                        {% endfor %}
+                    </optgroup>
+                </select>
+            </div>
+
+            <!-- Payment Method -->
+            <div>
+                <label class="block text-xs font-semibold text-gray-600 mb-1">Payment Method</label>
+                <select name="payment_method" class="w-full px-3 py-2 border border-gray-300 rounded-xl focus:ring-2 focus:ring-blue-500 focus:outline-none text-sm">
+                    <option value="Card / Debit">Card / Debit</option>
+                    <option value="Credit Card">Credit Card</option>
+                    <option value="Cash">Cash</option>
+                    <option value="Bank Transfer">Bank Transfer</option>
+                    <option value="Online / UPI">Online / UPI</option>
+                </select>
+            </div>
+
+            <!-- Submit Button -->
+            <div class="lg:col-span-6 flex justify-end">
+                <button type="submit" class="bg-blue-600 hover:bg-blue-700 text-white font-medium px-6 py-2.5 rounded-xl shadow transition text-sm flex items-center">
+                    <i class="fa-solid fa-check mr-2"></i> Save Transaction
+                </button>
+            </div>
+        </form>
+    </div>
+
+    <!-- Filters & Search Bar -->
+    <div class="bg-white dark:bg-gray-800 p-4 rounded-2xl shadow-sm border border-gray-100 dark:border-gray-700 flex flex-wrap items-center justify-between gap-4">
+        <form method="GET" action="{{ url_for('transactions') }}" class="flex flex-wrap items-center gap-3 w-full md:w-auto">
+            <!-- Search Text -->
+            <div class="relative">
+                <input type="text" name="q" value="{{ search_query }}" placeholder="Search title..." class="pl-9 pr-3 py-2 border border-gray-300 rounded-xl text-sm focus:ring-2 focus:ring-blue-500 focus:outline-none">
+                <i class="fa-solid fa-magnifying-glass absolute left-3 top-3 text-gray-400 text-xs"></i>
+            </div>
+
+            <!-- Type Filter -->
+            <select name="type" onchange="this.form.submit()" class="px-3 py-2 border border-gray-300 rounded-xl text-sm focus:ring-2 focus:ring-blue-500 focus:outline-none">
+                <option value="">All Types</option>
+                <option value="expense" {% if selected_type == 'expense' %}selected{% endif %}>Expenses Only</option>
+                <option value="income" {% if selected_type == 'income' %}selected{% endif %}>Income Only</option>
+            </select>
+
+            <!-- Category Filter -->
+            <select name="category_id" onchange="this.form.submit()" class="px-3 py-2 border border-gray-300 rounded-xl text-sm focus:ring-2 focus:ring-blue-500 focus:outline-none">
+                <option value="">All Categories</option>
+                {% for cat in categories %}
+                <option value="{{ cat.id }}" {% if selected_category == cat.id %}selected{% endif %}>{{ cat.name }} ({{ cat.type }})</option>
+                {% endfor %}
+            </select>
+
+            <button type="submit" class="bg-gray-800 hover:bg-black text-white px-4 py-2 rounded-xl text-sm transition font-medium">
+                Filter
+            </button>
+
+            {% if search_query or selected_type or selected_category %}
+            <a href="{{ url_for('transactions') }}" class="text-xs text-rose-500 hover:underline font-semibold ml-2">Clear Filters</a>
+            {% endif %}
+        </form>
+
+        <div class="text-sm text-gray-500 font-medium">
+            Total records: <span class="font-bold text-gray-800">{{ transactions|length }}</span>
+        </div>
+    </div>
+
+    <!-- Transactions List Table -->
+    <div class="bg-white dark:bg-gray-800 rounded-2xl shadow-sm border border-gray-100 dark:border-gray-700 overflow-hidden">
+        <div class="overflow-x-auto">
+            <table class="w-full text-left border-collapse">
+                <thead>
+                    <tr class="bg-gray-50 dark:bg-gray-900 text-gray-500 uppercase text-xs tracking-wider border-b border-gray-100 dark:border-gray-700">
+                        <th class="py-3 px-6">Description</th>
+                        <th class="py-3 px-6">Category</th>
+                        <th class="py-3 px-6">Date</th>
+                        <th class="py-3 px-6">Payment</th>
+                        <th class="py-3 px-6 text-right">Amount</th>
+                        <th class="py-3 px-6 text-center">Actions</th>
+                    </tr>
+                </thead>
+                <tbody class="divide-y divide-gray-100 text-sm">
+                    {% if transactions %}
+                        {% for t in transactions %}
+                        <tr class="hover:bg-gray-50 dark:bg-gray-900 transition">
+                            <td class="py-4 px-6 font-medium text-gray-900">
+                                <div>{{ t.title }}</div>
+                                {% if t.notes %}
+                                <div class="text-xs text-gray-400 mt-0.5">{{ t.notes }}</div>
+                                {% endif %}
+                            </td>
+                            <td class="py-4 px-6">
+                                <span class="px-2.5 py-1 rounded-full text-xs font-semibold" style="background-color: {{ t.category.color }}20; color: {{ t.category.color }};">
+                                    {{ t.category.name }}
+                                </span>
+                            </td>
+                            <td class="py-4 px-6 text-gray-500">{{ t.date.strftime('%b %d, %Y') }}</td>
+                            <td class="py-4 px-6 text-gray-500">{{ t.payment_method }}</td>
+                            <td class="py-4 px-6 text-right font-bold {% if t.type == 'income' %}text-emerald-600{% else %}text-rose-600{% endif %}">
+                                {% if t.type == 'income' %}+{% else %}-{% endif %}${{ "%.2f"|format(t.amount) }}
+                            </td>
+                            <td class="py-4 px-6 text-center">
+                                <form action="{{ url_for('delete_transaction', id=t.id) }}" method="POST" onsubmit="return confirm('Are you sure you want to delete this transaction?');">
+                                    <button type="submit" class="text-red-500 hover:text-red-700 transition p-1.5 rounded-lg hover:bg-red-50">
+                                        <i class="fa-regular fa-trash-can"></i>
+                                    </button>
+                                </form>
+                            </td>
+                        </tr>
+                        {% endfor %}
+                    {% else %}
+                        <tr>
+                            <td colspan="6" class="py-12 text-center text-gray-400">
+                                <i class="fa-solid fa-receipt text-3xl mb-2 text-gray-300 block"></i>
+                                No transactions found matching your criteria.
+                            </td>
+                        </tr>
+                    {% endif %}
+                </tbody>
+            </table>
+        </div>
+    </div>
+
+</div>
+{% endblock %}
