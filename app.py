@@ -294,11 +294,8 @@ def login_required(f):
             session.clear()
             flash('Please log in to access your dashboard.', 'error')
             return redirect(url_for('login', next=request.path))
-        # Accounts created under User Management are admin-only: they may only
-        # access the admin section. The built-in admin (username 'admin') is a
-        # full user too and keeps access to the dashboard/transactions.
-        if getattr(user, 'admin_only', False) and not is_admin(user) and request.endpoint not in ('admin_panel', 'logout'):
-            return redirect(url_for('admin_panel'))
+        # Accounts created under User Management are admins with full access to
+        # the whole site (same as the built-in admin), so no access restriction.
         return f(*args, **kwargs)
     return decorated
 
@@ -307,7 +304,7 @@ ADMIN_USERNAME = 'admin'
 
 
 def is_admin(user):
-    return bool(user) and user.username == ADMIN_USERNAME
+    return bool(user) and (user.username == ADMIN_USERNAME or getattr(user, 'admin_only', False))
 
 
 def can_view_admin(user):
