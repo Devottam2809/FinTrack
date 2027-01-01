@@ -1,13 +1,20 @@
 from datetime import datetime, date
 from flask import Flask, render_template, request, redirect, url_for, flash, jsonify, Response, session
+from sqlalchemy.exc import IntegrityError
 from flask_sqlalchemy import SQLAlchemy
 from functools import wraps
 from werkzeug.security import generate_password_hash, check_password_hash
 import io
 import csv
+import os
+import re
+import secrets
+import sqlite3
 
 app = Flask(__name__)
-app.config['SECRET_KEY'] = 'fintrack-secure-secret-key-2026'
+# Session signing key. Use the SECRET_KEY env var in production; the fallback
+# keeps local development working but changes on every restart.
+app.config['SECRET_KEY'] = os.environ.get('SECRET_KEY') or secrets.token_hex(32)
 app.config['SQLALCHEMY_DATABASE_URI'] = 'sqlite:///fintrack.db'
 app.config['SQLALCHEMY_TRACK_MODIFICATIONS'] = False
 
@@ -15,10 +22,18 @@ db = SQLAlchemy(app)
 
 class User(db.Model):
     id = db.Column(db.Integer, primary_key=True)
+    # Existing databases may predate these columns; init_db() adds them and
+    # backfills '' so legacy rows stay usable (login uses username/password).
+    full_name = db.Column(db.String(100), nullable=True)
+    email = db.Column(db.String(120), unique=True, nullable=True)
     username = db.Column(db.String(50), unique=True, nullable=False)
     password_hash = db.Column(db.String(255), nullable=False)
     is_demo = db.Column(db.Boolean, default=False, nullable=False)
     created_at = db.Column(db.DateTime, default=datetime.utcnow)
+
+    @property
+    def display_name(self):
+        return self.full_name or self.username
 
     def __repr__(self):
         return f'<User {self.username}>'
@@ -59,6 +74,61 @@ class Budget(db.Model):
 def setup_database():
     # Ensure tables and default categories exist
     pass
+
+@app.after_request
+def add_no_cache_headers(response):
+    # Prevent browser from caching protected pages so back navigation after logout
+    # requires re-validation and redirects to login when session is gone.
+    response.headers['Cache-Control'] = 'no-store, no-cache, must-revalidate, private'
+    response.headers['Pragma'] = 'no-cache'
+    response.headers['Expires'] = '0'
+    return response
+
+
+def init_db():
+    """Create all tables, backfill schema and seed default categories/users."""
+    with app.app_context():
+        db.create_all()
+        # Backfill missing columns for pre-existing (older) user records.
+        engine = db.get_engine()
+        inspector = db.inspect(engine)
+        columns = {col['name'] for col in inspector.get_columns('user')}
+        if 'email' not in columns:
+            engine.execute("ALTER TABLE user ADD COLUMN email VARCHAR(120)")
+        if 'full_name' not in columns:
+            engine.execute("ALTER TABLE user ADD COLUMN full_name VARCHAR(100)")
+
+        # Create demo account if it doesn't exist
+        if not User.query.filter_by(username='demo').first():
+            demo_user = User(
+                full_name='Demo User',
+                email='demo@fintrack.local',
+                username='demo',
+                password_hash=generate_password_hash('demo123'),
+                is_demo=True
+            )
+            db.session.add(demo_user)
+            db.session.commit()
+        else:
+            # Backfill email/full_name on the legacy demo row if it exists.
+            demo = User.query.filter_by(username='demo').first()
+            if demo and not demo.email:
+                demo.email = 'demo@fintrack.local'
+            if demo and not demo.full_name:
+                demo.full_name = 'Demo User'
+            db.session.commit()
+
+        # Backfill any pre-existing records that lack email/full_name.
+        try:
+            User.query.filter(User.email.is_(None) | (User.email == '')).update(
+                {User.email: ''}, synchronize_session=False
+            )
+            User.query.filter(User.full_name.is_(None) | (User.full_name == '')).update(
+                {User.full_name: ''}, synchronize_session=False
+            )
+            db.session.commit()
+        except Exception:
+            db.session.rollback()
 
 @app.after_request
 def add_no_cache_headers(response):
@@ -112,34 +182,180 @@ def home():
     # Public landing page
     return render_template('home.html')
 
+
+# --- Authentication helpers -------------------------------------------------
+
+# Constant-time placeholder so login response timing is similar whether or not
+# the username exists. Generated once at startup.
+_DUMMY_HASH = generate_password_hash('not-a-real-password')
+
+EMAIL_REGEX = re.compile(r'^[A-Za-z0-9._%+\-]+@[A-Za-z0-9.\-]+\.[A-Za-z]{2,}$')
+
+# Password requirements: 8+ characters, upper, lower, digit and symbol.
+PASSWORD_MIN_LENGTH = 8
+PASSWORD_ERROR = (
+    'Password must be at least 8 characters and include an uppercase letter, '
+    'a lowercase letter, a number and a symbol.'
+)
+
+
+def get_current_user():
+    """Return the logged-in User from the session, validating that the user exists."""
+    user_id = session.get('user_id')
+    if not user_id:
+        return None
+    try:
+        user_id = int(user_id)
+    except (TypeError, ValueError):
+        session.clear()
+        return None
+    return db.session.get(User, user_id)
+
+
 def login_required(f):
     @wraps(f)
     def decorated(*args, **kwargs):
-        if not session.get('user_id'):
+        user = get_current_user()
+        if not user:
+            # Session is missing or stale: clear it and force re-authentication.
+            session.clear()
             flash('Please log in to access your dashboard.', 'error')
             return redirect(url_for('login', next=request.path))
         return f(*args, **kwargs)
     return decorated
 
+
+def login_user(user):
+    """Create a fresh session for the user to prevent session fixation."""
+    session.clear()
+    session['user_id'] = user.id
+    session.permanent = True
+
+
+def validate_registration(form):
+    """Validate registration form data.
+
+    Returns (errors, cleaned_data) where errors is a list of (field, message).
+    """
+    errors = []
+
+    full_name = form.get('full_name', '').strip()
+    email = form.get('email', '').strip()
+    username = form.get('username', '').strip()
+    password = form.get('password', '')
+    confirm = form.get('confirm_password', '')
+
+    if not full_name:
+        errors.append(('full_name', 'Full name is required.'))
+    elif len(full_name) < 2:
+        errors.append(('full_name', 'Full name must be at least 2 characters.'))
+
+    if not email:
+        errors.append(('email', 'Email address is required.'))
+    elif not EMAIL_REGEX.match(email):
+        errors.append(('email', 'Please enter a valid email address.'))
+
+    if not username:
+        errors.append(('username', 'Username is required.'))
+    elif not re.match(r'^[A-Za-z0-9_]{3,20}$', username):
+        errors.append(('username', 'Username must be 3-20 characters (letters, numbers or underscores).'))
+
+    if not password:
+        errors.append(('password', 'Password is required.'))
+    elif len(password) < PASSWORD_MIN_LENGTH:
+        errors.append(('password', f'Password must be at least {PASSWORD_MIN_LENGTH} characters.'))
+    elif not re.search(r'[A-Z]', password) or not re.search(r'[a-z]', password):
+        errors.append(('password', 'Password must contain both uppercase and lowercase letters.'))
+    elif not re.search(r'\d', password):
+        errors.append(('password', 'Password must contain at least one number.'))
+    elif not re.search(r'[^A-Za-z0-9]', password):
+        errors.append(('password', 'Password must contain at least one symbol (e.g. !@#$%).'))
+
+    if not confirm:
+        errors.append(('confirm_password', 'Please confirm your password.'))
+    elif confirm != password:
+        errors.append(('confirm_password', 'Passwords do not match.'))
+
+    # Uniqueness checks (also enforced by DB constraints)
+    if not any(e[0] == 'username' for e in errors) and User.query.filter_by(username=username).first():
+        errors.append(('username', 'That username is already taken.'))
+    if not any(e[0] == 'email' for e in errors) and User.query.filter_by(email=email.lower()).first():
+        errors.append(('email', 'An account with that email address already exists.'))
+
+    cleaned = {
+        'full_name': full_name,
+        'email': email.lower(),
+        'username': username,
+        'password': password,
+    }
+    return errors, cleaned
+
+
 @app.route('/login', methods=['GET', 'POST'])
 def login():
+    if session.get('user_id') and get_current_user():
+        return redirect(url_for('index'))
+
     if request.method == 'POST':
         username = request.form.get('username', '').strip()
         password = request.form.get('password', '')
 
-        user = User.query.filter_by(username=username).first()
+        user = User.query.filter(db.or_(db.func.lower(User.username) == username.lower())).first()
         if user and check_password_hash(user.password_hash, password):
-            session['user_id'] = user.username
+            login_user(user)
             flash('Logged in successfully!', 'success')
-            next_url = request.args.get('next', '/dashboard')
-            return redirect(next_url if next_url.startswith('/') else '/dashboard')
+            next_url = request.form.get('next') or request.args.get('next') or '/dashboard'
+            # Only allow local paths to prevent open redirects.
+            if not next_url.startswith('/') or next_url.startswith('//'):
+                next_url = '/dashboard'
+            return redirect(next_url)
+
+        # Run a dummy check to keep login timing consistent for unknown users.
+        if not user:
+            check_password_hash(_DUMMY_HASH, password)
 
         flash('Invalid username or password.', 'error')
         return render_template('login.html', username=username)
 
     return render_template('login.html')
 
-@app.route('/logout')
+
+@app.route('/register', methods=['GET', 'POST'])
+def register():
+    if session.get('user_id') and get_current_user():
+        return redirect(url_for('index'))
+
+    if request.method == 'POST':
+        errors, data = validate_registration(request.form)
+
+        if not errors:
+            try:
+                user = User(
+                    full_name=data['full_name'],
+                    email=data['email'],
+                    username=data['username'],
+                    password_hash=generate_password_hash(data['password']),
+                    is_demo=False
+                )
+                db.session.add(user)
+                db.session.commit()
+            except IntegrityError:
+                db.session.rollback()
+                errors = [('email', 'That username or email is already registered.')]
+
+        if errors:
+            return render_template('register.html', errors=errors, form=data), 400
+
+        # New accounts are logged in automatically and go straight to the dashboard.
+        user = User.query.filter_by(username=data['username']).first()
+        login_user(user)
+        flash(f'Welcome aboard, {user.full_name.split()[0]}! Your account has been created.', 'success')
+        return redirect(url_for('index'))
+
+    return render_template('register.html')
+
+
+@app.route('/logout', methods=['GET', 'POST'])
 def logout():
     session.clear()
     flash('Logged out. See you soon!', 'success')
