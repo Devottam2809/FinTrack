@@ -61,9 +61,16 @@
                         <i class="fa-solid fa-download mr-1.5"></i> Export CSV
                     </a>
                     {% endif %}
-                    {% if session.get('user_id') %}
+                    {% if session.get('user_id') and get_current_user() %}
                     <a href="{{ url_for('logout') }}" class="bg-white/20 hover:bg-white/30 text-white text-sm font-semibold px-3 py-2 rounded-lg shadow transition flex items-center">
                         <i class="fa-solid fa-sign-out-alt mr-1.5"></i> Logout
+                    </a>
+                    {% else %}
+                    <a href="{{ url_for('login') }}" class="bg-white/20 hover:bg-white/30 text-white text-sm font-semibold px-3 py-2 rounded-lg shadow transition flex items-center">
+                        <i class="fa-solid fa-sign-in-alt mr-1.5"></i> Login
+                    </a>
+                    <a href="{{ url_for('register') }}" class="bg-white/20 hover:bg-white/30 text-white text-sm font-semibold px-3 py-2 rounded-lg shadow transition flex items-center">
+                        <i class="fa-solid fa-user-plus mr-1.5"></i> Register
                     </a>
                     {% endif %}
                 </div>

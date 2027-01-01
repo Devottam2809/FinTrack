@@ -212,6 +212,12 @@ def get_current_user():
     return db.session.get(User, user_id)
 
 
+@app.context_processor
+def inject_current_user():
+    """Make get_current_user available to all Jinja2 templates."""
+    return {'get_current_user': get_current_user}
+
+
 def login_required(f):
     @wraps(f)
     def decorated(*args, **kwargs):
