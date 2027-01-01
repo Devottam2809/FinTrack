@@ -8,6 +8,11 @@ from werkzeug.security import generate_password_hash, check_password_hash
 import io
 import csv
 import os
+try:
+    from dotenv import load_dotenv
+    load_dotenv()
+except ImportError:
+    pass
 import re
 import secrets
 import hashlib
@@ -17,7 +22,7 @@ app = Flask(__name__)
 # Session signing key. Use the SECRET_KEY env var in production; the fallback
 # keeps local development working but changes on every restart.
 app.config['SECRET_KEY'] = os.environ.get('SECRET_KEY') or secrets.token_hex(32)
-app.config['SQLALCHEMY_DATABASE_URI'] = 'sqlite:///fintrack.db'
+app.config['SQLALCHEMY_DATABASE_URI'] = os.environ.get('SQLALCHEMY_DATABASE_URI', 'sqlite:///fintrack.db')
 app.config['SQLALCHEMY_TRACK_MODIFICATIONS'] = False
 
 # Mail configuration via environment variables.
