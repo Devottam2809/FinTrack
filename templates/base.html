@@ -41,6 +41,9 @@
             {% endfor %}
         </nav>
         <div class="px-3 py-4 border-t border-gray-100 dark:border-gray-700 space-y-1">
+            {% if get_current_user() and (get_current_user().username == 'admin' or get_current_user().admin_only) %}
+            <a href="{{ url_for('admin_panel') }}" class="sidebar-link flex items-center px-4 py-2.5 rounded-xl font-medium text-sm text-gray-600 dark:text-gray-300 hover:bg-gray-50 dark:hover:bg-gray-700/50"><i class="fa-solid fa-shield-halved w-5 mr-3"></i> Admin Panel</a>
+            {% endif %}
             <a href="{{ url_for('export_csv') }}" class="sidebar-link flex items-center px-4 py-2.5 rounded-xl font-medium text-sm text-gray-600 dark:text-gray-300 hover:bg-gray-50 dark:hover:bg-gray-700/50"><i class="fa-solid fa-download w-5 mr-3"></i> Export CSV</a>
             <a href="{{ url_for('logout') }}" class="sidebar-link flex items-center px-4 py-2.5 rounded-xl font-medium text-sm text-rose-600 hover:bg-rose-50 dark:hover:bg-rose-900/30"><i class="fa-solid fa-sign-out-alt w-5 mr-3"></i> Logout</a>
         </div>
@@ -83,6 +86,9 @@
                     {% for ep,label,icon in endpoints %}
                     <a href="{{ url_for(ep) }}" class="flex items-center px-4 py-2.5 rounded-xl font-medium text-sm {% if request.endpoint == ep %}bg-blue-50 dark:bg-blue-900/40 text-blue-600{% else %}text-gray-600 dark:text-gray-300 hover:bg-gray-50 dark:hover:bg-gray-700/50{% endif %}"><i class="fa-solid {{ icon }} w-5 mr-3"></i> {{ label }}</a>
                     {% endfor %}
+                    {% if get_current_user() and (get_current_user().username == 'admin' or get_current_user().admin_only) %}
+                    <a href="{{ url_for('admin_panel') }}" class="flex items-center px-4 py-2.5 rounded-xl font-medium text-sm text-gray-600 dark:text-gray-300 hover:bg-gray-50 dark:hover:bg-gray-700/50"><i class="fa-solid fa-shield-halved w-5 mr-3"></i> Admin Panel</a>
+                    {% endif %}
                     <a href="{{ url_for('export_csv') }}" class="flex items-center px-4 py-2.5 rounded-xl font-medium text-sm text-gray-600 dark:text-gray-300 hover:bg-gray-50 dark:hover:bg-gray-700/50"><i class="fa-solid fa-download w-5 mr-3"></i> Export CSV</a>
                     <a href="{{ url_for('logout') }}" class="flex items-center px-4 py-2.5 rounded-xl font-medium text-sm text-rose-600 hover:bg-rose-50 dark:hover:bg-rose-900/30"><i class="fa-solid fa-sign-out-alt w-5 mr-3"></i> Logout</a>
                 </nav>

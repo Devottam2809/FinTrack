@@ -1,0 +1,186 @@
+{% extends "base.html" %}
+{% block title %}Admin Panel — FinTrack{% endblock %}
+{% block page_title %}Admin Panel{% endblock %}
+{% block content %}
+<div class="space-y-6">
+    <!-- Overview Cards -->
+    <div class="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-6">
+        <div class="bg-white dark:bg-gray-800 p-6 rounded-2xl shadow-sm border border-gray-100 dark:border-gray-700 flex items-center justify-between">
+            <div>
+                <p class="text-sm font-medium text-gray-400 dark:text-gray-300 uppercase tracking-wider">Total Registered Users</p>
+                <h3 class="text-3xl font-bold text-gray-900 dark:text-gray-100 mt-1">{{ total_users }}</h3>
+            </div>
+            <div class="bg-blue-50 text-blue-600 p-4 rounded-xl text-2xl shadow-inner"><i class="fa-solid fa-users"></i></div>
+        </div>
+        <div class="bg-white dark:bg-gray-800 p-6 rounded-2xl shadow-sm border border-gray-100 dark:border-gray-700 flex items-center justify-between">
+            <div>
+                <p class="text-sm font-medium text-gray-400 dark:text-gray-300 uppercase tracking-wider">Total Transactions</p>
+                <h3 class="text-3xl font-bold text-gray-900 dark:text-gray-100 mt-1">{{ total_transactions }}</h3>
+            </div>
+            <div class="bg-emerald-50 text-emerald-600 p-4 rounded-xl text-2xl shadow-inner"><i class="fa-solid fa-receipt"></i></div>
+        </div>
+        <div class="bg-white dark:bg-gray-800 p-6 rounded-2xl shadow-sm border border-gray-100 dark:border-gray-700 flex items-center justify-between">
+            <div>
+                <p class="text-sm font-medium text-gray-400 dark:text-gray-300 uppercase tracking-wider">Total Budgets</p>
+                <h3 class="text-3xl font-bold text-gray-900 dark:text-gray-100 mt-1">{{ total_budgets }}</h3>
+            </div>
+            <div class="bg-amber-50 text-amber-600 p-4 rounded-xl text-2xl shadow-inner"><i class="fa-solid fa-bullseye"></i></div>
+        </div>
+        <div class="bg-white dark:bg-gray-800 p-6 rounded-2xl shadow-sm border border-gray-100 dark:border-gray-700 flex items-center justify-between">
+            <div>
+                <p class="text-sm font-medium text-gray-400 dark:text-gray-300 uppercase tracking-wider">Recent Registrations</p>
+                <h3 class="text-3xl font-bold text-gray-900 dark:text-gray-100 mt-1">{{ recent_users|length }}</h3>
+            </div>
+            <div class="bg-indigo-50 text-indigo-600 p-4 rounded-xl text-2xl shadow-inner"><i class="fa-solid fa-user-plus"></i></div>
+        </div>
+    </div>
+
+    <!-- Recently Registered Users -->
+    <div class="bg-white dark:bg-gray-800 p-6 rounded-2xl shadow-sm border border-gray-100 dark:border-gray-700">
+        <h2 class="text-lg font-bold text-gray-800 dark:text-gray-100 mb-4"><i class="fa-solid fa-clock-rotate-left mr-2 text-blue-600"></i>Recently Registered Users</h2>
+        <ul class="divide-y divide-gray-100 dark:divide-gray-700">
+            {% for u in recent_users %}
+            <li class="py-3 flex items-center justify-between">
+                <div>
+                    <p class="font-medium text-gray-800 dark:text-gray-100">{{ u.display_name }}</p>
+                    <p class="text-xs text-gray-400">@{{ u.username }} · {{ u.email }}</p>
+                </div>
+                <span class="text-xs text-gray-500">{{ u.created_at.strftime('%Y-%m-%d') if u.created_at else '—' }}</span>
+            </li>
+            {% endfor %}
+        </ul>
+    </div>
+
+    <!-- Analytics -->
+    <div class="grid grid-cols-1 lg:grid-cols-2 gap-6">
+        <div class="bg-white dark:bg-gray-800 p-6 rounded-2xl shadow-sm border border-gray-100 dark:border-gray-700">
+            <h2 class="text-lg font-bold text-gray-800 dark:text-gray-100 mb-4"><i class="fa-solid fa-chart-line mr-2 text-blue-600"></i>Platform Totals</h2>
+            <canvas id="totalsChart" height="220"></canvas>
+        </div>
+        <div class="bg-white dark:bg-gray-800 p-6 rounded-2xl shadow-sm border border-gray-100 dark:border-gray-700">
+            <h2 class="text-lg font-bold text-gray-800 dark:text-gray-100 mb-4"><i class="fa-solid fa-user-plus mr-2 text-blue-600"></i>User Registrations (6 months)</h2>
+            <canvas id="regChart" height="220"></canvas>
+        </div>
+    </div>
+
+    <!-- User Management -->
+    <div class="bg-white dark:bg-gray-800 rounded-2xl shadow-sm border border-gray-100 dark:border-gray-700 overflow-hidden">
+        <div class="p-6 border-b border-gray-100 dark:border-gray-700 flex items-center justify-between">
+            <h2 class="text-lg font-bold text-gray-800 dark:text-gray-100"><i class="fa-solid fa-users-gear mr-2 text-blue-600"></i>User Management</h2>
+            <button onclick="document.getElementById('addUserModal').classList.remove('hidden')" class="bg-blue-600 hover:bg-blue-700 text-white text-sm font-semibold px-4 py-2 rounded-lg shadow transition flex items-center">
+                <i class="fa-solid fa-plus mr-2"></i>Add New User
+            </button>
+        </div>
+        <div class="overflow-x-auto">
+            <table class="w-full text-left border-collapse">
+                <thead class="bg-gray-50 dark:bg-gray-700/50 text-gray-500 dark:text-gray-300 text-xs uppercase tracking-wider">
+                    <tr>
+                        <th class="px-6 py-3">User ID</th>
+                        <th class="px-6 py-3">Full Name</th>
+                        <th class="px-6 py-3">Username</th>
+                        <th class="px-6 py-3">Email</th>
+                        <th class="px-6 py-3">Transactions</th>
+                        <th class="px-6 py-3">Income</th>
+                        <th class="px-6 py-3">Expense</th>
+                        <th class="px-6 py-3">Registration Date</th>
+                        <th class="px-6 py-3 text-right">Actions</th>
+                    </tr>
+                </thead>
+                <tbody class="divide-y divide-gray-100 dark:divide-gray-700">
+                    {% for s in user_stats %}
+                    <tr class="hover:bg-gray-50 dark:hover:bg-gray-700/30 transition">
+                        <td class="px-6 py-4 text-gray-600 dark:text-gray-300">{{ s.user.id }}</td>
+                        <td class="px-6 py-4 font-medium text-gray-800 dark:text-gray-100">
+                            {{ s.user.display_name }}
+                            {% if s.is_admin %}<span class="ml-2 text-xs bg-blue-100 text-blue-700 px-2 py-0.5 rounded-full">Admin</span>{% endif %}
+                            {% if s.user.is_demo %}<span class="ml-2 text-xs bg-gray-100 text-gray-600 px-2 py-0.5 rounded-full">Demo</span>{% endif %}
+                        </td>
+                        <td class="px-6 py-4 text-gray-600 dark:text-gray-300">{{ s.user.username }}</td>
+                        <td class="px-6 py-4 text-gray-600 dark:text-gray-300">{{ s.user.email or '—' }}</td>
+                        <td class="px-6 py-4 text-gray-600 dark:text-gray-300">{{ s.tx_count }}</td>
+                        <td class="px-6 py-4 text-emerald-600 font-medium">{{ s.income }}</td>
+                        <td class="px-6 py-4 text-rose-600 font-medium">{{ s.expense }}</td>
+                        <td class="px-6 py-4 text-gray-600 dark:text-gray-300">{{ s.user.created_at.strftime('%Y-%m-%d') if s.user.created_at else '—' }}</td>
+                        <td class="px-6 py-4 text-right">
+                            {% if not s.is_admin and not s.user.is_demo %}
+                            <form method="POST" action="{{ url_for('admin_panel') }}" onsubmit="return confirm('Delete user {{ s.user.username }}?');" class="inline">
+                                <input type="hidden" name="action" value="delete">
+                                <input type="hidden" name="user_id" value="{{ s.user.id }}">
+                                <button type="submit" class="bg-rose-600 hover:bg-rose-700 text-white text-sm font-medium px-3 py-1.5 rounded-lg shadow transition">
+                                    <i class="fa-solid fa-trash mr-1"></i>Delete
+                                </button>
+                            </form>
+                            {% else %}
+                            <span class="text-xs text-gray-400">Protected</span>
+                            {% endif %}
+                        </td>
+                    </tr>
+                    {% endfor %}
+                </tbody>
+            </table>
+        </div>
+    </div>
+</div>
+
+<!-- Add User Modal -->
+<div id="addUserModal" class="fixed inset-0 z-40 hidden">
+    <div class="absolute inset-0 bg-black/40" onclick="document.getElementById('addUserModal').classList.add('hidden')"></div>
+    <div class="absolute left-1/2 top-1/2 -translate-x-1/2 -translate-y-1/2 w-full max-w-md bg-white dark:bg-gray-800 rounded-2xl shadow-xl p-6">
+        <div class="flex items-center justify-between mb-4">
+            <h3 class="text-lg font-bold text-gray-800 dark:text-gray-100">Add New User</h3>
+            <button onclick="document.getElementById('addUserModal').classList.add('hidden')" class="text-gray-400 hover:text-gray-600"><i class="fa-solid fa-xmark text-xl"></i></button>
+        </div>
+        <form method="POST" action="{{ url_for('admin_panel') }}" class="space-y-4">
+            <input type="hidden" name="action" value="add">
+            <div>
+                <label class="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-1">Full Name</label>
+                <input type="text" name="full_name" required class="w-full px-3 py-2 rounded-lg border border-gray-200 dark:border-gray-600 bg-white dark:bg-gray-700 text-gray-800 dark:text-gray-100 focus:outline-none focus:ring-2 focus:ring-blue-500">
+            </div>
+            <div>
+                <label class="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-1">Username</label>
+                <input type="text" name="username" required class="w-full px-3 py-2 rounded-lg border border-gray-200 dark:border-gray-600 bg-white dark:bg-gray-700 text-gray-800 dark:text-gray-100 focus:outline-none focus:ring-2 focus:ring-blue-500">
+            </div>
+            <div>
+                <label class="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-1">Email</label>
+                <input type="email" name="email" required class="w-full px-3 py-2 rounded-lg border border-gray-200 dark:border-gray-600 bg-white dark:bg-gray-700 text-gray-800 dark:text-gray-100 focus:outline-none focus:ring-2 focus:ring-blue-500">
+            </div>
+            <div>
+                <label class="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-1">Password</label>
+                <input type="password" name="password" required class="w-full px-3 py-2 rounded-lg border border-gray-200 dark:border-gray-600 bg-white dark:bg-gray-700 text-gray-800 dark:text-gray-100 focus:outline-none focus:ring-2 focus:ring-blue-500">
+            </div>
+            <div class="flex justify-end space-x-2 pt-2">
+                <button type="button" onclick="document.getElementById('addUserModal').classList.add('hidden')" class="px-4 py-2 rounded-lg text-gray-700 dark:text-gray-200 hover:bg-gray-100 dark:hover:bg-gray-700 transition">Cancel</button>
+                <button type="submit" class="bg-blue-600 hover:bg-blue-700 text-white font-semibold px-4 py-2 rounded-lg shadow transition">Create User</button>
+            </div>
+        </form>
+    </div>
+</div>
+
+<script>
+    const totalsCtx = document.getElementById('totalsChart').getContext('2d');
+    new Chart(totalsCtx, {
+        type: 'doughnut',
+        data: {
+            labels: ['Income', 'Expense', 'Transactions', 'Budgets', 'Users'],
+            datasets: [{
+                data: [{{ total_income }}, {{ total_expense }}, {{ total_transactions }}, {{ total_budgets }}, {{ total_users }}],
+                backgroundColor: ['#10b981','#f43f5e','#3b82f6','#f59e0b','#8b5cf6']
+            }]
+        },
+        options: { responsive: true, plugins: { legend: { position: 'bottom' } } }
+    });
+    const regCtx = document.getElementById('regChart').getContext('2d');
+    new Chart(regCtx, {
+        type: 'bar',
+        data: {
+            labels: {{ reg_labels|tojson }},
+            datasets: [{
+                label: 'Registrations',
+                data: {{ reg_counts|tojson }},
+                backgroundColor: '#3b82f6'
+            }]
+        },
+        options: { responsive: true, plugins: { legend: { display: false } }, scales: { y: { beginAtZero: true, ticks: { precision: 0 } } } }
+    });
+</script>
+{% endblock %}
