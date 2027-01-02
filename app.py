@@ -638,6 +638,10 @@ def transactions():
 @login_required
 def edit_transaction(id):
     tx = Transaction.query.get_or_404(id)
+    current = get_current_user()
+    if tx.user_id is not None and tx.user_id != current.id and not can_view_admin(current):
+        flash('You are not authorized to edit this transaction.', 'error')
+        return redirect(url_for('transactions'))
     try:
         title = request.form.get('title', tx.title)
         amount = float(request.form.get('amount', tx.amount))
@@ -671,6 +675,10 @@ def edit_transaction(id):
 @login_required
 def delete_transaction(id):
     tx = Transaction.query.get_or_404(id)
+    current = get_current_user()
+    if tx.user_id is not None and tx.user_id != current.id and not can_view_admin(current):
+        flash('You are not authorized to delete this transaction.', 'error')
+        return redirect(url_for('transactions'))
     db.session.delete(tx)
     db.session.commit()
     flash('Transaction deleted successfully.', 'success')
