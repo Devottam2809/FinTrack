@@ -1,0 +1,17 @@
+services:
+  - type: web
+    name: fintrack
+    runtime: python
+    buildCommand: pip install -r requirements.txt
+    startCommand: gunicorn app:app
+    disk:
+      name: fintrack-data
+      mountPath: /var/data
+      sizeGB: 1
+    envVars:
+      - key: SECRET_KEY
+        generateValue: true
+      - key: PYTHON_VERSION
+        value: "3.13.17"
+      - key: SQLALCHEMY_DATABASE_URI
+        value: sqlite:////var/data/fintrack.db

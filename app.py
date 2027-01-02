@@ -899,7 +899,13 @@ import smtplib
 from email.message import EmailMessage
 
 
-if __name__ == '__main__':
+# Initialize database on import so the app works under production WSGI servers
+# (e.g. gunicorn) where `__main__` is not executed.
+try:
     init_db()
+except Exception as _e:  # pragma: no cover
+    print("init_db failed:", _e)
+
+if __name__ == '__main__':
     print("Starting FinTrack Web App on http://127.0.0.1:5000")
     app.run(debug=True, port=5000)
