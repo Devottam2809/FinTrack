@@ -14,3 +14,10 @@ venv/
 instance/
 *.db
 .pytest_cache/
+# Tracked secret copy
+.env.txt
+
+# Database files anywhere
+*.db
+*.sqlite
+*.sqlite3
